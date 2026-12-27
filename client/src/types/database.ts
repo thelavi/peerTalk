@@ -135,6 +135,18 @@ export type Database = {
         Update: Record<string, never>;
         Relationships: [];
       };
+      join_requests: {
+        Row: {
+          room_id: string;
+          user_id: string;
+          display_name: string;
+          status: "pending" | "admitted" | "denied" | "removed";
+          created_at: string;
+        };
+        Insert: Record<string, never>;
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       call_participants: {
         Row: {
           call_id: string;
@@ -157,6 +169,14 @@ export type Database = {
     Views: Record<string, never>;
     Functions: {
       redeem_invite: { Args: { _token: string }; Returns: string };
+      answer_join_request: {
+        Args: { _room_id: string; _user_id: string; _admit: boolean };
+        Returns: undefined;
+      };
+      remove_guest: {
+        Args: { _room_id: string; _user_id: string };
+        Returns: undefined;
+      };
     };
     Enums: {
       member_role: "owner" | "member";

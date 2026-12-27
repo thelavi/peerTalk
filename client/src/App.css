@@ -660,3 +660,235 @@ button.link:hover {
 .invite .error {
   width: 100%;
 }
+
+/* ---- pre-join, lobby requests, toasts --------------------------------- */
+button.secondary {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.prejoin {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 480px;
+  margin: 0 auto;
+}
+
+.prejoin h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.prejoin__preview {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  background: black;
+  border-radius: 14px;
+  overflow: hidden;
+}
+
+.prejoin__preview video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  transform: scaleX(-1);
+}
+
+.prejoin__off {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #17171d;
+  color: var(--muted);
+}
+
+.prejoin__row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+
+.prejoin__device {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+select {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.requests {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 6px;
+}
+
+.requests li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  background: var(--surface-2);
+  border: 1px solid #fbbf24;
+  border-radius: 10px;
+}
+
+.requests li span {
+  flex: 1;
+}
+
+.tile__avatar {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  background: #1c1c24;
+  font-size: 32px;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+/* keep the label readable above the avatar */
+.tile__label,
+.tile__pin {
+  z-index: 1;
+}
+
+.tile__status {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 1;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.7);
+  font-size: 12px;
+}
+
+.tile__muted {
+  width: 14px;
+  height: 14px;
+  margin-left: 6px;
+  vertical-align: middle;
+  fill: none;
+  stroke: #ef5350;
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+
+.toast {
+  position: fixed;
+  bottom: 88px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 10;
+  padding: 10px 16px;
+  border-radius: 999px;
+  background: #e6e8ee;
+  color: #101014;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.app--call .only-mobile,
+.only-mobile {
+  display: none;
+}
+
+/* ---- phones ------------------------------------------------------------ */
+@media (max-width: 800px) {
+  .app {
+    padding: 16px;
+  }
+
+  .app--call {
+    padding: 0;
+    height: 100vh;
+    height: 100dvh;
+  }
+
+  .app--call .only-mobile {
+    display: inline-block;
+  }
+
+  .app--call .call {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .app--call .stage {
+    padding: 12px;
+    grid-column: 1;
+    grid-row: 1;
+    overflow-y: auto;
+  }
+
+  .stage__top {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .stage__actions {
+    flex-wrap: wrap;
+  }
+
+  .stage .grid,
+  .stage .grid--split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: none;
+    grid-auto-rows: 120px;
+    align-content: start;
+  }
+
+  .stage .grid--split {
+    grid-template-columns: minmax(0, 1fr);
+    grid-auto-rows: minmax(160px, 1fr);
+    align-content: stretch;
+  }
+
+  .stage .grid--split .tile {
+    aspect-ratio: auto;
+  }
+
+  .stage .grid--split video {
+    position: absolute;
+    inset: 0;
+  }
+
+  .stage .tile--featured {
+    grid-row: span 2;
+    order: -1;
+  }
+
+  .app--call .controls {
+    flex-wrap: wrap;
+  }
+
+  .app--call .pill {
+    height: 40px;
+    padding: 0 14px;
+  }
+
+  /* chat covers the call when asked for, instead of squeezing it */
+  .app--call .chat {
+    display: none;
+  }
+
+  .app--call .chat.chat--open {
+    display: flex;
+    position: fixed;
+    inset: 64px 0 0 0;
+    z-index: 5;
+    border-width: 1px 0 0;
+  }
+}

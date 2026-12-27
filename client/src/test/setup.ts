@@ -103,6 +103,10 @@ class FakeRTCPeerConnection {
   async addIceCandidate(_c: RTCIceCandidateInit) {
     // no-op
   }
+  restarts = 0;
+  restartIce() {
+    this.restarts += 1;
+  }
   close() {
     this.closed = true;
     this.connectionState = "closed";

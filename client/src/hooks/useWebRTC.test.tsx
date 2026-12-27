@@ -238,9 +238,14 @@ describe("useWebRTC: peer negotiation", () => {
     );
   });
 
-  it("removes peer on connection-state failure", async () => {
+  it("restarts ICE twice before giving up on a failed peer", async () => {
     const { result, pc } = await joinAndSync("alice", "bob");
     expect(result.current.peers).toContain("bob");
+    act(() => pc.fireConnectionState("failed"));
+    act(() => pc.fireConnectionState("failed"));
+    expect(pc.restarts).toBe(2);
+    expect(result.current.peers).toEqual(["bob"]);
+    expect(result.current.connections.bob).toBe("reconnecting");
     act(() => pc.fireConnectionState("failed"));
     await waitFor(() => expect(result.current.peers).toEqual([]));
   });
@@ -248,7 +253,7 @@ describe("useWebRTC: peer negotiation", () => {
   it("removePeer is idempotent (no throw on double-call)", async () => {
     const { pc } = await joinAndSync("alice", "bob");
     act(() => {
-      pc.fireConnectionState("failed");
+      pc.fireConnectionState("closed");
       pc.fireConnectionState("closed");
     });
   });

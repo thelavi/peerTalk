@@ -41,12 +41,18 @@ export function useAuth() {
   }, []);
 
   const signUp = useCallback(
-    async (email: string, password: string, username: string) => {
+    async (
+      email: string,
+      password: string,
+      username: string,
+      captchaToken?: string
+    ) => {
       const { data, error } = await supabase.auth.signUp({
         email,
         password,
         options: {
           data: { username, display_name: username },
+          ...(captchaToken && { captchaToken }),
         },
       });
       if (error) throw error;
@@ -55,10 +61,15 @@ export function useAuth() {
     []
   );
 
-  const signIn = useCallback(async (email: string, password: string) => {
+  const signIn = useCallback(async (
+    email: string,
+    password: string,
+    captchaToken?: string
+  ) => {
     const { data, error } = await supabase.auth.signInWithPassword({
       email,
       password,
+      ...(captchaToken && { options: { captchaToken } }),
     });
     if (error) throw error;
     return data;

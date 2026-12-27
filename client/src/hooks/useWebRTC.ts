@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RealtimeChannel } from "@supabase/supabase-js";
 import { supabase } from "../lib/supabase";
+import { getLocalMedia } from "../lib/media";
 import type {
   ChatMessage,
   RemoteStreams,
@@ -9,16 +10,26 @@ import type {
 } from "../types";
 
 const MAX_CHAT_BYTES = 8 * 1024; // 8 KB ceiling for DataChannel chat payloads
+const MAX_ICE_RESTARTS = 2;
+
+export type ConnectionStatus = "connecting" | "connected" | "reconnecting";
+export type PeerMedia = { mic: boolean; cam: boolean };
 
 function buildIceServers(): RTCIceServer[] {
   const servers: RTCIceServer[] = [
     { urls: "stun:stun.l.google.com:19302" },
   ];
+  // several URLs (udp, tcp, tls) may be given, separated by commas
   const turnUrl = import.meta.env.VITE_TURN_URL;
   const turnUser = import.meta.env.VITE_TURN_USER;
   const turnCred = import.meta.env.VITE_TURN_CRED;
   if (turnUrl && turnUser && turnCred) {
-    servers.push({ urls: turnUrl, username: turnUser, credential: turnCred });
+    const urls = turnUrl.split(",").map((u: string) => u.trim());
+    servers.push({
+      urls: urls.length === 1 ? urls[0] : urls,
+      username: turnUser,
+      credential: turnCred,
+    });
   }
   return servers;
 }
@@ -29,6 +40,7 @@ type PeerState = {
   polite: boolean;
   makingOffer: boolean;
   ignoreOffer: boolean;
+  restarts: number;
   dataChannel?: RTCDataChannel;
 };
 
@@ -46,7 +58,12 @@ type UseWebRTCReturn = {
   micOn: boolean;
   camOn: boolean;
   screenSharing: boolean;
-  joinRoom: (roomId: string) => Promise<void>;
+  connections: Record<string, ConnectionStatus>;
+  peerMedia: Record<string, PeerMedia>;
+  /** true once a member has removed us from the room */
+  removed: boolean;
+  announceRemoval: (userId: string) => void;
+  joinRoom: (roomId: string, stream?: MediaStream) => Promise<void>;
   leaveRoom: () => Promise<void>;
   toggleMic: () => void;
   toggleCam: () => void;
@@ -68,6 +85,8 @@ export function useWebRTC({
   const camTrackRef = useRef<MediaStreamTrack | null>(null);
   const callIdRef = useRef<string | null>(null);
   const callJoinedAtRef = useRef<number>(0);
+  // removed peers are ignored even if they linger on the channel
+  const blockedRef = useRef<Set<string>>(new Set());
 
   const [roomId, setRoomId] = useState<string | null>(null);
   const [peers, setPeers] = useState<string[]>([]);
@@ -77,6 +96,11 @@ export function useWebRTC({
   const [micOn, setMicOn] = useState(true);
   const [camOn, setCamOn] = useState(true);
   const [screenSharing, setScreenSharing] = useState(false);
+  const [connections, setConnections] = useState<
+    Record<string, ConnectionStatus>
+  >({});
+  const [peerMedia, setPeerMedia] = useState<Record<string, PeerMedia>>({});
+  const [removed, setRemoved] = useState(false);
 
   // ---- helpers ----------------------------------------------------------
 
@@ -89,6 +113,11 @@ export function useWebRTC({
     setPeers((curr) => curr.filter((id) => id !== peerId));
     setRemoteStreams((curr) => {
       if (!(peerId in curr)) return curr;
+      const next = { ...curr };
+      delete next[peerId];
+      return next;
+    });
+    setConnections((curr) => {
       const next = { ...curr };
       delete next[peerId];
       return next;
@@ -154,6 +183,7 @@ export function useWebRTC({
         polite,
         makingOffer: false,
         ignoreOffer: false,
+        restarts: 0,
       };
       peersRef.current.set(peerId, state);
       setPeers((curr) => (curr.includes(peerId) ? curr : [...curr, peerId]));
@@ -188,12 +218,32 @@ export function useWebRTC({
         setRemoteStreams((curr) => ({ ...curr, [peerId]: stream }));
       };
 
+      const mark = (status: ConnectionStatus) =>
+        setConnections((curr) => ({ ...curr, [peerId]: status }));
+      mark("connecting");
+
       pc.onconnectionstatechange = () => {
-        if (
-          pc.connectionState === "failed" ||
-          pc.connectionState === "closed"
-        ) {
-          removePeer(peerId);
+        switch (pc.connectionState) {
+          case "connected":
+            state.restarts = 0;
+            mark("connected");
+            break;
+          case "disconnected":
+            mark("reconnecting");
+            break;
+          case "failed":
+            // gather fresh candidates (network change, expired NAT mapping)
+            if (state.restarts < MAX_ICE_RESTARTS) {
+              state.restarts += 1;
+              mark("reconnecting");
+              pc.restartIce();
+            } else {
+              removePeer(peerId);
+            }
+            break;
+          case "closed":
+            removePeer(peerId);
+            break;
         }
       };
 
@@ -245,6 +295,7 @@ export function useWebRTC({
 
   const handleSignal = useCallback(
     async (from: string, data: SignalData) => {
+      if (blockedRef.current.has(from)) return;
       const state = createPeer(from, false);
       try {
         if ("description" in data && data.description) {
@@ -261,17 +312,24 @@ export function useWebRTC({
 
   // ---- media helpers ----------------------------------------------------
 
-  const ensureLocalStream = useCallback(async (): Promise<MediaStream> => {
-    if (localStreamRef.current) return localStreamRef.current;
-    const stream = await navigator.mediaDevices.getUserMedia({
-      video: true,
-      audio: true,
-    });
+  const adoptStream = useCallback((stream: MediaStream) => {
     localStreamRef.current = stream;
     camTrackRef.current = stream.getVideoTracks()[0] ?? null;
     setLocalStream(stream);
-    return stream;
+    setMicOn(stream.getAudioTracks()[0]?.enabled ?? false);
+    setCamOn(stream.getVideoTracks()[0]?.enabled ?? false);
   }, []);
+
+  // `prepared` comes from the pre-join screen, already set up by the user.
+  const ensureLocalStream = useCallback(
+    async (prepared?: MediaStream): Promise<MediaStream> => {
+      if (localStreamRef.current) return localStreamRef.current;
+      const stream = prepared ?? (await getLocalMedia()).stream;
+      adoptStream(stream);
+      return stream;
+    },
+    [adoptStream]
+  );
 
   const stopLocalMedia = useCallback(() => {
     localStreamRef.current?.getTracks().forEach((t) => t.stop());
@@ -352,9 +410,11 @@ export function useWebRTC({
   // ---- room lifecycle ---------------------------------------------------
 
   const joinRoom = useCallback(
-    async (room: string) => {
+    async (room: string, prepared?: MediaStream) => {
       if (!userId) throw new Error("not authenticated");
-      await ensureLocalStream();
+      const stream = await ensureLocalStream(prepared);
+      blockedRef.current = new Set();
+      setRemoved(false);
       await loadChatHistory(room);
       await startCallSession(room);
 
@@ -376,7 +436,18 @@ export function useWebRTC({
 
       channel.on("presence", { event: "sync" }, () => {
         const state = channel.presenceState();
-        const present = Object.keys(state).filter((id) => id !== userId);
+        const present = Object.keys(state).filter(
+          (id) => id !== userId && !blockedRef.current.has(id)
+        );
+        const media: Record<string, PeerMedia> = {};
+        present.forEach((id) => {
+          const entry = state[id] as unknown;
+          const meta = (Array.isArray(entry) ? entry.at(-1) : undefined) as
+            | Partial<PeerMedia>
+            | undefined;
+          media[id] = { mic: meta?.mic ?? true, cam: meta?.cam ?? true };
+        });
+        setPeerMedia(media);
         present.forEach((peerId) => {
           if (!peersRef.current.has(peerId)) {
             createPeer(peerId, userId < peerId);
@@ -391,6 +462,24 @@ export function useWebRTC({
         const sig = payload as SignalPayload;
         if (sig.to !== userId) return;
         handleSignal(sig.from, sig.data);
+      });
+
+      // Anyone on the channel can send this, so the database decides.
+      channel.on("broadcast", { event: "removed" }, async ({ payload }) => {
+        const target = (payload as { userId?: unknown }).userId;
+        if (typeof target !== "string") return;
+        const { data, error } = await supabase
+          .from("room_members")
+          .select("user_id")
+          .eq("room_id", room)
+          .eq("user_id", target);
+        if (error || data.length > 0) return;
+        if (target === userId) {
+          setRemoved(true);
+          return;
+        }
+        blockedRef.current.add(target);
+        removePeer(target);
       });
 
       channel.on(
@@ -438,7 +527,11 @@ export function useWebRTC({
 
       channel.subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          void channel.track({ online_at: new Date().toISOString() });
+          void channel.track({
+            online_at: new Date().toISOString(),
+            mic: stream.getAudioTracks()[0]?.enabled ?? false,
+            cam: stream.getVideoTracks()[0]?.enabled ?? false,
+          });
         }
       });
 
@@ -472,6 +565,9 @@ export function useWebRTC({
     setMicOn(true);
     setCamOn(true);
     setScreenSharing(false);
+    setConnections({});
+    setPeerMedia({});
+    setRemoved(false);
   }, [endCallSession, stopLocalMedia]);
 
   useEffect(() => {
@@ -544,6 +640,30 @@ export function useWebRTC({
     }
   }, [replaceVideoTrackOnPeers, screenSharing, stopScreenShare]);
 
+  // Tell the others what to draw on our tile.
+  useEffect(() => {
+    if (!roomId) return;
+    void channelRef.current?.track({
+      online_at: new Date().toISOString(),
+      mic: micOn,
+      cam: camOn || screenSharing,
+    });
+  }, [roomId, micOn, camOn, screenSharing]);
+
+  // Call after the database has removed them.
+  const announceRemoval = useCallback(
+    (target: string) => {
+      blockedRef.current.add(target);
+      removePeer(target);
+      void channelRef.current?.send({
+        type: "broadcast",
+        event: "removed",
+        payload: { userId: target },
+      });
+    },
+    [removePeer]
+  );
+
   // ---- chat send (DC fast path + DB durable) ----------------------------
 
   const sendChat = useCallback(
@@ -585,6 +705,10 @@ export function useWebRTC({
     micOn,
     camOn,
     screenSharing,
+    connections,
+    peerMedia,
+    removed,
+    announceRemoval,
     joinRoom,
     leaveRoom,
     toggleMic,

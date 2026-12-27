@@ -23,6 +23,13 @@ const click = (name: RegExp) =>
 const type = (label: RegExp, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
+/** Confirm devices on the pre-join screen. */
+async function joinNow() {
+  const button = await screen.findByRole("button", { name: /join now/i });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+
 beforeEach(() => {
   fake = createFakeSupabase();
   fake.setTableResult("call_sessions", "insert", {
@@ -73,7 +80,12 @@ describe("guest access", () => {
       expect(screen.queryByText("Create a room")).not.toBeInTheDocument()
     );
 
+    fake.setTableResult("room_members", "select", {
+      data: [{ user_id: "g1" }],
+      error: null,
+    });
     click(/join call/i);
+    await joinNow();
     await waitFor(() => screen.getByRole("button", { name: /leave/i }));
     expect(fake.rpc).toHaveBeenCalledWith("redeem_invite", { _token: "tok" });
     expect(window.location.search).toBe("");
@@ -111,6 +123,7 @@ describe("guest access", () => {
     await renderApp();
     await waitFor(() => screen.getByRole("button", { name: /^join$/i }));
     click(/^join$/i);
+    await joinNow();
     await waitFor(() => screen.getByRole("button", { name: /^invite$/i }));
     click(/^invite$/i);
     await waitFor(() =>

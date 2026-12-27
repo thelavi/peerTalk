@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useAuth } from "../hooks/useAuth";
+import { Captcha, captchaEnabled } from "./Captcha";
 
 export const SignupForm: React.FC = () => {
   const { signUp } = useAuth();
@@ -8,6 +9,9 @@ export const SignupForm: React.FC = () => {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [captcha, setCaptcha] = useState("");
+  // a token works once, so a failed attempt needs a new widget
+  const [captchaRound, setCaptchaRound] = useState(0);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -22,7 +26,7 @@ export const SignupForm: React.FC = () => {
     }
     setBusy(true);
     try {
-      await signUp(email, password, username.toLowerCase());
+      await signUp(email, password, username.toLowerCase(), captcha);
     } catch (err) {
       const raw = err instanceof Error ? err.message : "Signup failed";
       // Surface known conflicts in plain language. The trigger inserts a
@@ -35,6 +39,8 @@ export const SignupForm: React.FC = () => {
         friendly = "Username already taken — pick another.";
       }
       setError(friendly);
+      setCaptcha("");
+      setCaptchaRound((n) => n + 1);
     } finally {
       setBusy(false);
     }
@@ -69,8 +75,9 @@ export const SignupForm: React.FC = () => {
         minLength={6}
         autoComplete="new-password"
       />
+      <Captcha key={captchaRound} onToken={setCaptcha} />
       {error && <p className="error">{error}</p>}
-      <button type="submit" disabled={busy}>
+      <button type="submit" disabled={busy || (captchaEnabled() && !captcha)}>
         {busy ? "…" : "Sign up"}
       </button>
     </form>

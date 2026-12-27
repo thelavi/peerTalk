@@ -34,6 +34,13 @@ beforeEach(() => {
   };
 });
 
+/** Confirm devices on the pre-join screen. */
+async function joinNow() {
+  const button = await screen.findByRole("button", { name: /join now/i });
+  await waitFor(() => expect(button).toBeEnabled());
+  fireEvent.click(button);
+}
+
 async function loadApp() {
   const mod = await import("./App");
   return mod.default;
@@ -69,6 +76,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
     );
@@ -122,6 +130,7 @@ describe("App / Shell", () => {
       expect(screen.getByText("Old Room")).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("button", { name: /^join$/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
     );
@@ -143,6 +152,7 @@ describe("App / Shell", () => {
     );
     // membership upsert logs error, joinRoom continues — verify call view eventually renders OR error shows
     fireEvent.click(screen.getByRole("button", { name: /^join$/i }));
+    await joinNow();
     // joinRoom does not throw on membership log; should still enter call view
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
@@ -159,6 +169,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /mute/i })).toBeInTheDocument()
     );
@@ -194,6 +205,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByPlaceholderText(/message everyone/i)).toBeInTheDocument()
     );
@@ -219,6 +231,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
     );
@@ -247,6 +260,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByText(/no messages yet/i)).toBeInTheDocument()
     );
@@ -268,6 +282,7 @@ describe("App / Shell", () => {
     await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
     expect(screen.queryByText("alice@x.com")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /^join$/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
     );
@@ -294,6 +309,7 @@ describe("App / Shell", () => {
       expect(screen.getByText("Old Room")).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("button", { name: /^join$/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /rename/i })).toBeInTheDocument()
     );
@@ -320,6 +336,7 @@ describe("App / Shell", () => {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
+    await joinNow();
     await waitFor(() =>
       expect(screen.getByRole("button", { name: /leave/i })).toBeInTheDocument()
     );

@@ -4,6 +4,12 @@ import { useAuth } from "./hooks/useAuth";
 import { useRooms } from "./hooks/useRooms";
 import { useProfiles } from "./hooks/useProfiles";
 import { useSpeaking } from "./hooks/useSpeaking";
+import {
+  checkAdmission,
+  useAdmission,
+  useGuestRequests,
+} from "./hooks/useLobby";
+import { PreJoin } from "./components/PreJoin";
 import { VideoTile } from "./components/VideoTile";
 import { AuthGate } from "./components/AuthGate";
 import { CallHistory } from "./components/CallHistory";
@@ -15,8 +21,14 @@ const Shell: React.FC = () => {
   const { user, signOut } = useAuth();
   const userId = user?.id ?? null;
   const isGuest = Boolean(user?.is_anonymous);
-  const { rooms, createRoom, joinRoomMembership, renameRoom, refresh } =
-    useRooms(userId);
+  const {
+    rooms,
+    loading: roomsLoading,
+    createRoom,
+    joinRoomMembership,
+    renameRoom,
+    refresh,
+  } = useRooms(userId);
   const {
     roomId,
     peers,
@@ -26,6 +38,10 @@ const Shell: React.FC = () => {
     micOn,
     camOn,
     screenSharing,
+    connections,
+    peerMedia,
+    removed,
+    announceRemoval,
     joinRoom,
     leaveRoom,
     toggleMic,
@@ -87,6 +103,27 @@ const Shell: React.FC = () => {
     : "";
 
   const [invite, setInvite] = useState(inviteToken);
+  // room picked, devices not yet confirmed
+  const [preJoin, setPreJoin] = useState<string | null>(null);
+  // room whose members have not let this guest in yet
+  const [waitingFor, setWaitingFor] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [mobileChat, setMobileChat] = useState(false);
+  const { requests, answer } = useGuestRequests(isGuest ? null : roomId);
+  const waiting = requests.filter((r) => r.status === "pending");
+  const guestIds = new Set(
+    requests.filter((r) => r.status === "admitted").map((r) => r.user_id)
+  );
+  const canShare = Boolean(
+    "getDisplayMedia" in (navigator.mediaDevices ?? {}) &&
+      localStream?.getVideoTracks().length
+  );
+
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 3000);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [shareLink, setShareLink] = useState<string | null>(null);
 
   const [newSlug, setNewSlug] = useState("");
@@ -128,7 +165,7 @@ const Shell: React.FC = () => {
     try {
       const room = await createRoom(newSlug, newName);
       await joinRoomMembership(room.id);
-      await joinRoom(room.id);
+      setPreJoin(room.id);
       setNewSlug("");
       setNewName("");
     } catch (err) {
@@ -153,6 +190,20 @@ const Shell: React.FC = () => {
     setInvite(null);
   };
 
+  const handleAnswer = useCallback(
+    async (room: string, result: "admitted" | "refused") => {
+      setWaitingFor(null);
+      if (result === "refused") {
+        setError("The host did not let you in.");
+        return;
+      }
+      await refresh();
+      setPreJoin(room);
+    },
+    [refresh]
+  );
+  useAdmission(waitingFor, userId, handleAnswer);
+
   // A click is required, so a link alone never turns the camera on.
   const handleAcceptInvite = async () => {
     if (!invite) return;
@@ -162,9 +213,11 @@ const Shell: React.FC = () => {
         _token: invite,
       });
       if (error) throw error;
-      await refresh();
-      await joinRoom(room);
       dismissInvite();
+      const admission =
+        isGuest && userId ? await checkAdmission(room, userId) : "admitted";
+      if (admission === "waiting") setWaitingFor(room);
+      else await handleAnswer(room, admission);
     } catch (err) {
       setError(messageOf(err, "could not join"));
     }
@@ -184,8 +237,48 @@ const Shell: React.FC = () => {
     }
     const link = inviteLink(data.token);
     setShareLink(link);
-    // the link stays on screen in case the clipboard is blocked
-    await navigator.clipboard?.writeText(link).catch(() => undefined);
+    await copy(link);
+  };
+
+  // the link stays on screen in case the clipboard is blocked
+  const copy = async (link: string) => {
+    try {
+      await navigator.clipboard.writeText(link);
+      setNotice("Invite link copied");
+    } catch {
+      setNotice("Copy the link from the box");
+    }
+  };
+
+  const handleRevoke = async () => {
+    if (!roomId) return;
+    const { data, error } = await supabase
+      .from("room_invites")
+      .delete()
+      .eq("room_id", roomId)
+      .select("token");
+    // row-level security hides a refusal as "nothing deleted"
+    if (error || !data?.length) {
+      setError(error?.message ?? "Could not revoke the invite links.");
+      return;
+    }
+    setShareLink(null);
+    setNotice("All invite links for this room are revoked");
+  };
+
+  const handleGuestAnswer = async (id: string, admit: boolean) => {
+    const failed = await answer(id, admit);
+    if (failed) setError(failed.message);
+  };
+
+  const handleRemove = async (id: string) => {
+    if (!roomId) return;
+    const { error } = await supabase.rpc("remove_guest", {
+      _room_id: roomId,
+      _user_id: id,
+    });
+    if (error) setError(error.message);
+    else announceRemoval(id);
   };
 
   const handleLeave = async () => {
@@ -195,19 +288,40 @@ const Shell: React.FC = () => {
     setPinnedId(null);
     setLastSpeakerId(null);
     setPanel("chat");
+    setMobileChat(false);
     await leaveRoom();
   };
+
+  useEffect(() => {
+    if (!removed) return;
+    void handleLeave().then(() => {
+      setError("You were removed from the room.");
+      void refresh();
+    });
+    // handleLeave is recreated every render; `removed` is the only trigger
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [removed]);
 
   const handleJoin = async (id: string) => {
     setError(null);
     try {
-      await joinRoomMembership(id);
-      await joinRoom(id);
-      await refresh();
+      // a guest can only have got here by already being a member
+      if (!isGuest) await joinRoomMembership(id);
+      setPreJoin(id);
     } catch (err) {
       setError(messageOf(err, "join failed"));
     }
   };
+
+  const handleEnter = async (stream: MediaStream) => {
+    if (!preJoin) return;
+    await joinRoom(preJoin, stream);
+    setPreJoin(null);
+    await refresh();
+  };
+
+  // until we know who this is, we cannot tell a guest from a member
+  if (!user) return null;
 
   return (
     <div className={inCall ? "app app--call" : "app"}>
@@ -224,7 +338,29 @@ const Shell: React.FC = () => {
         </header>
       )}
 
-      {!inCall && (
+      {!inCall && preJoin && (
+        <PreJoin
+          roomName={rooms.find((r) => r.id === preJoin)?.name ?? "the call"}
+          onJoin={handleEnter}
+          onCancel={() => setPreJoin(null)}
+        />
+      )}
+
+      {!inCall && !preJoin && waitingFor && (
+        <section className="prejoin">
+          <h2>Waiting to be let in…</h2>
+          <p className="muted">Someone in the room has to admit you.</p>
+          <button
+            type="button"
+            className="link"
+            onClick={() => setWaitingFor(null)}
+          >
+            Stop waiting
+          </button>
+        </section>
+      )}
+
+      {!inCall && !preJoin && !waitingFor && (
         <section className="lobby">
           {invite && (
             <div className="invite">
@@ -267,13 +403,14 @@ const Shell: React.FC = () => {
                 Create + join
               </button>
             </form>
-            {error && !invite && <p className="error">{error}</p>}
           </div>
           )}
+          {error && !invite && <p className="error">{error}</p>}
 
           <div>
             <h2>{isGuest ? "Your rooms" : "Available rooms"}</h2>
-            {rooms.length === 0 && (
+            {roomsLoading && <p className="muted">Loading rooms…</p>}
+            {!roomsLoading && rooms.length === 0 && (
               <p className="muted">
                 {isGuest
                   ? "open an invite link to join a room"
@@ -322,8 +459,16 @@ const Shell: React.FC = () => {
                     Invite
                   </button>
                 )}
-                <button className="pill" onClick={toggleScreenShare}>
-                  {screenSharing ? "Stop share" : "Share screen"}
+                {canShare && (
+                  <button className="pill" onClick={toggleScreenShare}>
+                    {screenSharing ? "Stop share" : "Share screen"}
+                  </button>
+                )}
+                <button
+                  className="pill only-mobile"
+                  onClick={() => setMobileChat((v) => !v)}
+                >
+                  {mobileChat ? "Hide chat" : "Chat"}
                 </button>
               </div>
             </div>
@@ -337,10 +482,34 @@ const Shell: React.FC = () => {
                   value={shareLink}
                   onFocus={(e) => e.target.select()}
                 />
+                <button className="link" onClick={() => copy(shareLink)}>
+                  copy
+                </button>
+                <button className="link" onClick={handleRevoke}>
+                  revoke
+                </button>
                 <button className="link" onClick={() => setShareLink(null)}>
                   close
                 </button>
               </div>
+            )}
+            {waiting.length > 0 && (
+              <ul className="requests" aria-label="waiting to join">
+                {waiting.map((r) => (
+                  <li key={r.user_id}>
+                    <span>{r.display_name} wants to join</span>
+                    <button onClick={() => handleGuestAnswer(r.user_id, true)}>
+                      Admit
+                    </button>
+                    <button
+                      className="secondary"
+                      onClick={() => handleGuestAnswer(r.user_id, false)}
+                    >
+                      Deny
+                    </button>
+                  </li>
+                ))}
+              </ul>
             )}
             <div
               className={split ? "grid grid--split" : "grid"}
@@ -356,11 +525,21 @@ const Shell: React.FC = () => {
                   key={tile.id}
                   stream={tile.stream}
                   name={tile.name}
+                  fullName={nameOf(tile.id)}
                   isSelf={tile.id === userId}
                   isScreen={tile.id === userId && screenSharing}
                   featured={tile.id === featuredId}
                   speaking={speaking.includes(tile.id)}
                   pinned={tile.id === pinnedId}
+                  micOn={
+                    tile.id === userId ? micOn : peerMedia[tile.id]?.mic
+                  }
+                  camOn={
+                    tile.id === userId
+                      ? camOn || screenSharing
+                      : peerMedia[tile.id]?.cam
+                  }
+                  connection={connections[tile.id]}
                   onTogglePin={() =>
                     setPinnedId(tile.id === pinnedId ? null : tile.id)
                   }
@@ -411,7 +590,7 @@ const Shell: React.FC = () => {
             )}
           </div>
 
-          <aside className="chat">
+          <aside className={mobileChat ? "chat chat--open" : "chat"}>
             <div className="chat__tabs">
               <button
                 type="button"
@@ -436,6 +615,14 @@ const Shell: React.FC = () => {
                     <span className="muted">
                       {speaking.includes(tile.id) ? "speaking" : ""}
                     </span>
+                    {guestIds.has(tile.id) && (
+                      <button
+                        className="link"
+                        onClick={() => handleRemove(tile.id)}
+                      >
+                        Remove
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -484,6 +671,12 @@ const Shell: React.FC = () => {
             </div>
           </aside>
         </section>
+      )}
+
+      {notice && (
+        <div className="toast" role="status">
+          {notice}
+        </div>
       )}
     </div>
   );
