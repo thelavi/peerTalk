@@ -217,18 +217,6 @@ Thresholds are enforced in `vitest.config.ts` — coverage regressions fail the 
 
 ---
 
-## Interview talking points (for me, in case it helps)
-
-- Why TURN exists at all (symmetric NAT / strict corp firewalls block direct UDP).
-- ICE trickling vs full-gather (latency vs cleanliness).
-- DTLS-SRTP — WebRTC media encryption is non-optional.
-- Glare and how Perfect Negotiation's rollback solves it.
-- RLS vs backend authz: pros (no API layer, JWT auto-applied) and cons (debug policies is harder, nested checks can be slow).
-- Supabase Realtime presence: built on Phoenix Channels, uses CRDTs to converge membership state.
-- Why I picked mesh over SFU for this size (no media server to host, simpler signaling logic, fine ≤4 peers).
-
----
-
 ## About
 
 I'm Lavi — frontend engineer. peerTalk is one of my self-directed projects to keep WebRTC, signaling, and Postgres modelling fresh.
