@@ -102,7 +102,11 @@ export type FakeSupabase = {
     signUp: Mock;
     signInWithPassword: Mock;
     signOut: Mock;
+    signInAnonymously: Mock;
+    updateUser: Mock;
+    verifyOtp: Mock;
   };
+  rpc: Mock;
   channel: Mock;
   channels: FakeChannel[];
   realtime: { setAuth: Mock };
@@ -172,7 +176,11 @@ export function createFakeSupabase(): FakeSupabase {
       signUp: vi.fn(() => Promise.resolve(authState.signUpResult)),
       signInWithPassword: vi.fn(() => Promise.resolve(authState.signInResult)),
       signOut: vi.fn(() => Promise.resolve(authState.signOutResult)),
+      signInAnonymously: vi.fn(() => Promise.resolve({ error: null })),
+      updateUser: vi.fn(() => Promise.resolve({ error: null })),
+      verifyOtp: vi.fn(() => Promise.resolve({ error: null })),
     },
+    rpc: vi.fn(() => Promise.resolve({ data: "r1", error: null })),
     channel: vi.fn((name: string) => {
       const ch = makeChannel(name);
       channels.push(ch);

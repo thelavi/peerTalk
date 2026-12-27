@@ -2,10 +2,14 @@ import { useState, type ReactNode } from "react";
 import { useAuth } from "../hooks/useAuth";
 import { LoginForm } from "./LoginForm";
 import { SignupForm } from "./SignupForm";
+import { GuestJoin } from "./GuestJoin";
+import { inviteToken } from "../lib/invite";
 
 export const AuthGate: React.FC<{ children: ReactNode }> = ({ children }) => {
   const { user, loading } = useAuth();
-  const [mode, setMode] = useState<"login" | "signup">("login");
+  const [mode, setMode] = useState<"guest" | "login" | "signup">(() =>
+    inviteToken() ? "guest" : "login"
+  );
 
   if (loading) {
     return (
@@ -22,17 +26,29 @@ export const AuthGate: React.FC<{ children: ReactNode }> = ({ children }) => {
       <div className="auth__card">
         <h1>peerTalk</h1>
         <p className="muted">
-          {mode === "login" ? "Sign in to start a call" : "Create an account"}
+          {mode === "guest"
+            ? "You've been invited to a call"
+            : mode === "login"
+              ? "Sign in to start a call"
+              : "Create an account"}
         </p>
-        {mode === "login" ? <LoginForm /> : <SignupForm />}
+        {mode === "guest" ? (
+          <GuestJoin />
+        ) : mode === "login" ? (
+          <LoginForm />
+        ) : (
+          <SignupForm />
+        )}
         <button
           className="link"
           type="button"
           onClick={() => setMode(mode === "login" ? "signup" : "login")}
         >
-          {mode === "login"
-            ? "Don't have an account? Sign up"
-            : "Already have an account? Sign in"}
+          {mode === "guest"
+            ? "Have an account? Sign in"
+            : mode === "login"
+              ? "Don't have an account? Sign up"
+              : "Already have an account? Sign in"}
         </button>
       </div>
     </div>

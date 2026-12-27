@@ -5,7 +5,7 @@
 **Browser-to-browser video, voice & chat — built end-to-end on free tier.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-peer--talk--six.vercel.app-4f8cff?style=for-the-badge)](https://peer-talk-six.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-108%20passing-22c55e?style=for-the-badge)](#testing)
+[![Tests](https://img.shields.io/badge/tests-114%20passing-22c55e?style=for-the-badge)](#testing)
 [![Coverage](https://img.shields.io/badge/coverage-96%25-22c55e?style=for-the-badge)](#testing)
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20TS%20·%20Vite%20·%20Supabase%20·%20WebRTC-1f2937?style=for-the-badge)](#tech-stack)
 
@@ -164,7 +164,9 @@ npm install
 npm run dev                          # http://localhost:3000
 ```
 
-For the backend: create a Supabase project (free tier), open SQL editor, run `supabase/migrations/0001_init.sql` then `0002_security_hardening.sql` and `0003_room_rename.sql`. Finally, turn off **Allow public access** under Realtime → Settings, so that only room members can join a room's signaling channel.
+For the backend: create a Supabase project (free tier), open SQL editor, run `supabase/migrations/0001_init.sql` then `0002_security_hardening.sql`, `0003_room_rename.sql` and `0004_guest_invites.sql`. Finally, turn off **Allow public access** under Realtime → Settings, so that only room members can join a room's signaling channel.
+
+Guest invite links need **Allow anonymous sign-ins** turned on under Authentication. Letting a guest upgrade to a full account also needs **Confirm email** on, the *Change Email Address* template to include `{{ .Token }}`, and your own SMTP provider for real delivery.
 
 For TURN (optional, only needed if peers sit behind symmetric NAT / corporate firewalls): sign up free at [metered.ca](https://www.metered.ca/tools/openrelay/) and paste the credentials into `.env.local`.
 
@@ -178,7 +180,7 @@ npm run test:watch     # watch mode
 npm run coverage       # generates coverage/ HTML report
 ```
 
-**108 tests across 10 files** · ~96% statements / lines, 100% functions on every hook + every component, 87% branches.
+**114 tests across 11 files** · ~96% statements, ~97% lines, ~88% branches.
 
 Notable test patterns:
 

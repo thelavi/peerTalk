@@ -7,11 +7,15 @@ import { useSpeaking } from "./hooks/useSpeaking";
 import { VideoTile } from "./components/VideoTile";
 import { AuthGate } from "./components/AuthGate";
 import { CallHistory } from "./components/CallHistory";
+import { UpgradeCard } from "./components/UpgradeCard";
+import { supabase } from "./lib/supabase";
+import { clearInviteFromUrl, inviteLink, inviteToken } from "./lib/invite";
 import "./App.css";
 
 const Shell: React.FC = () => {
   const { user, signOut } = useAuth();
   const userId = user?.id ?? null;
+  const isGuest = Boolean(user?.is_anonymous);
   const { rooms, createRoom, joinRoomMembership, renameRoom, refresh } =
     useRooms(userId);
   const {
@@ -83,6 +87,10 @@ const Shell: React.FC = () => {
       : `${speaker.name} is speaking`
     : "";
 
+  const [invite, setInvite] = useState(inviteToken);
+  const [shareLink, setShareLink] = useState<string | null>(null);
+  const [upgrading, setUpgrading] = useState(false);
+
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
   // null while not editing the room name
@@ -142,7 +150,48 @@ const Shell: React.FC = () => {
     }
   };
 
+  const dismissInvite = () => {
+    clearInviteFromUrl();
+    setInvite(null);
+  };
+
+  // A click is required, so a link alone never turns the camera on.
+  const handleAcceptInvite = async () => {
+    if (!invite) return;
+    setError(null);
+    try {
+      const { data: room, error } = await supabase.rpc("redeem_invite", {
+        _token: invite,
+      });
+      if (error) throw error;
+      await refresh();
+      await joinRoom(room);
+      dismissInvite();
+    } catch (err) {
+      setError(messageOf(err, "could not join"));
+    }
+  };
+
+  const handleInvite = async () => {
+    if (!roomId || !userId) return;
+    setError(null);
+    const { data, error } = await supabase
+      .from("room_invites")
+      .insert({ room_id: roomId, created_by: userId })
+      .select("token")
+      .single();
+    if (error) {
+      setError(error.message);
+      return;
+    }
+    const link = inviteLink(data.token);
+    setShareLink(link);
+    // the link stays on screen in case the clipboard is blocked
+    await navigator.clipboard?.writeText(link).catch(() => undefined);
+  };
+
   const handleLeave = async () => {
+    setShareLink(null);
     setDraftName(null);
     setError(null);
     setPinnedId(null);
@@ -179,6 +228,22 @@ const Shell: React.FC = () => {
 
       {!inCall && (
         <section className="lobby">
+          {invite && (
+            <div className="invite">
+              <h2>You've been invited to a call</h2>
+              <button type="button" onClick={handleAcceptInvite}>
+                Join call
+              </button>
+              <button type="button" className="link" onClick={dismissInvite}>
+                Not now
+              </button>
+              {error && <p className="error">{error}</p>}
+            </div>
+          )}
+          {(isGuest || upgrading) && (
+            <UpgradeCard onStart={() => setUpgrading(true)} />
+          )}
+          {!isGuest && (
           <div>
             <h2>Create a room</h2>
             <form className="lobby__create" onSubmit={handleCreate}>
@@ -197,13 +262,18 @@ const Shell: React.FC = () => {
                 Create + join
               </button>
             </form>
-            {error && <p className="error">{error}</p>}
+            {error && !invite && <p className="error">{error}</p>}
           </div>
+          )}
 
           <div>
-            <h2>Available rooms</h2>
+            <h2>{isGuest ? "Your rooms" : "Available rooms"}</h2>
             {rooms.length === 0 && (
-              <p className="muted">no rooms yet — create one above</p>
+              <p className="muted">
+                {isGuest
+                  ? "open an invite link to join a room"
+                  : "no rooms yet — create one above"}
+              </p>
             )}
             <ul className="rooms">
               {rooms.map((r) => (
@@ -218,7 +288,7 @@ const Shell: React.FC = () => {
             </ul>
           </div>
 
-          {userId && (
+          {userId && !isGuest && (
             <div>
               <h2>Recent calls</h2>
               <CallHistory userId={userId} />
@@ -236,14 +306,37 @@ const Shell: React.FC = () => {
                   {roomName ?? roomId?.slice(0, 8)}
                 </h1>
                 <div className="stage__status muted" aria-live="polite">
-                  {status}
+                  {isGuest && peers.length === 0
+                    ? "Waiting for someone to join…"
+                    : status}
                 </div>
               </div>
-              <button className="pill" onClick={toggleScreenShare}>
-                {screenSharing ? "Stop share" : "Share screen"}
-              </button>
+              <div className="stage__actions">
+                {!isGuest && (
+                  <button className="pill" onClick={handleInvite}>
+                    Invite
+                  </button>
+                )}
+                <button className="pill" onClick={toggleScreenShare}>
+                  {screenSharing ? "Stop share" : "Share screen"}
+                </button>
+              </div>
             </div>
             {error && <p className="error">{error}</p>}
+            {shareLink && (
+              <div className="share">
+                <span>Invite link, valid 24 hours</span>
+                <input
+                  aria-label="invite link"
+                  readOnly
+                  value={shareLink}
+                  onFocus={(e) => e.target.select()}
+                />
+                <button className="link" onClick={() => setShareLink(null)}>
+                  close
+                </button>
+              </div>
+            )}
             <div
               className={split ? "grid grid--split" : "grid"}
               style={
@@ -278,12 +371,14 @@ const Shell: React.FC = () => {
                 <button className="pill" onClick={toggleCam}>
                   {camOn ? "Camera off" : "Camera on"}
                 </button>
-                <button
-                  className="pill"
-                  onClick={() => setDraftName(roomName ?? "")}
-                >
-                  Rename room
-                </button>
+                {!isGuest && (
+                  <button
+                    className="pill"
+                    onClick={() => setDraftName(roomName ?? "")}
+                  >
+                    Rename room
+                  </button>
+                )}
                 <button className="pill danger" onClick={handleLeave}>
                   Leave
                 </button>

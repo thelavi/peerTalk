@@ -120,6 +120,21 @@ export type Database = {
         };
         Relationships: [];
       };
+      room_invites: {
+        Row: {
+          token: string;
+          room_id: string;
+          created_by: string;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          room_id: string;
+          created_by: string;
+        };
+        Update: Record<string, never>;
+        Relationships: [];
+      };
       call_participants: {
         Row: {
           call_id: string;
@@ -140,7 +155,9 @@ export type Database = {
       };
     };
     Views: Record<string, never>;
-    Functions: Record<string, never>;
+    Functions: {
+      redeem_invite: { Args: { _token: string }; Returns: string };
+    };
     Enums: {
       member_role: "owner" | "member";
     };
