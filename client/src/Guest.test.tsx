@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createFakeSupabase, type FakeSupabase } from "./test/mockSupabase";
 
@@ -69,7 +69,9 @@ describe("guest access", () => {
     await renderApp();
     await waitFor(() => screen.getByRole("button", { name: /join call/i }));
     expect(fake.rpc).not.toHaveBeenCalled();
-    expect(screen.queryByText("Create a room")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByText("Create a room")).not.toBeInTheDocument()
+    );
 
     click(/join call/i);
     await waitFor(() => screen.getByRole("button", { name: /leave/i }));
@@ -118,24 +120,13 @@ describe("guest access", () => {
     );
   });
 
-  it("upgrades a guest in three verified steps", async () => {
+  it("sends a guest who wants an account to the sign-up form", async () => {
     fake.authState.session = guest;
     await renderApp();
-    await waitFor(() => screen.getByText(/save your history/i));
-    type(/email/i, "asha@x.com");
-    click(/send code/i);
-    await waitFor(() => screen.getByLabelText(/6-digit code/i));
-    expect(fake.auth.updateUser).toHaveBeenCalledWith({ email: "asha@x.com" });
-    type(/6-digit code/i, "123456");
-    click(/verify/i);
-    await waitFor(() => screen.getByLabelText(/new password/i));
-    expect(fake.auth.verifyOtp).toHaveBeenCalledWith({
-      email: "asha@x.com",
-      token: "123456",
-      type: "email_change",
-    });
-    type(/new password/i, "long-password");
-    click(/save account/i);
-    await waitFor(() => screen.getByText(/account saved/i));
+    await waitFor(() => screen.getByRole("button", { name: /create account/i }));
+    click(/create account/i);
+    await waitFor(() => expect(fake.auth.signOut).toHaveBeenCalled());
+    act(() => fake.fireAuthChange("SIGNED_OUT", null));
+    expect(screen.getByPlaceholderText("username")).toBeInTheDocument();
   });
 });

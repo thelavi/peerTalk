@@ -7,7 +7,6 @@ import { useSpeaking } from "./hooks/useSpeaking";
 import { VideoTile } from "./components/VideoTile";
 import { AuthGate } from "./components/AuthGate";
 import { CallHistory } from "./components/CallHistory";
-import { UpgradeCard } from "./components/UpgradeCard";
 import { supabase } from "./lib/supabase";
 import { clearInviteFromUrl, inviteLink, inviteToken } from "./lib/invite";
 import "./App.css";
@@ -89,7 +88,6 @@ const Shell: React.FC = () => {
 
   const [invite, setInvite] = useState(inviteToken);
   const [shareLink, setShareLink] = useState<string | null>(null);
-  const [upgrading, setUpgrading] = useState(false);
 
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
@@ -240,8 +238,15 @@ const Shell: React.FC = () => {
               {error && <p className="error">{error}</p>}
             </div>
           )}
-          {(isGuest || upgrading) && (
-            <UpgradeCard onStart={() => setUpgrading(true)} />
+          {isGuest && (
+            <div>
+              <p className="muted">
+                You're a guest. A new account starts fresh, without this history.
+              </p>
+              <button type="button" onClick={handleSignOut}>
+                Create account
+              </button>
+            </div>
           )}
           {!isGuest && (
           <div>

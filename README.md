@@ -166,7 +166,7 @@ npm run dev                          # http://localhost:3000
 
 For the backend: create a Supabase project (free tier), open SQL editor, run `supabase/migrations/0001_init.sql` then `0002_security_hardening.sql`, `0003_room_rename.sql` and `0004_guest_invites.sql`. Finally, turn off **Allow public access** under Realtime → Settings, so that only room members can join a room's signaling channel.
 
-Guest invite links need **Allow anonymous sign-ins** turned on under Authentication. Letting a guest upgrade to a full account also needs **Confirm email** on, the *Change Email Address* template to include `{{ .Token }}`, and your own SMTP provider for real delivery.
+Guest invite links need **Allow anonymous sign-ins** turned on under Authentication. A guest who wants to keep using the app signs up for a new account; guest history does not carry over. **Confirm email** is left off for this demo.
 
 For TURN (optional, only needed if peers sit behind symmetric NAT / corporate firewalls): sign up free at [metered.ca](https://www.metered.ca/tools/openrelay/) and paste the credentials into `.env.local`.
 

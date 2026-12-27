@@ -11,6 +11,9 @@ export const AuthGate: React.FC<{ children: ReactNode }> = ({ children }) => {
     inviteToken() ? "guest" : "login"
   );
 
+  // a guest who signs out is on the way to creating an account
+  if (user?.is_anonymous && mode !== "signup") setMode("signup");
+
   if (loading) {
     return (
       <div className="app auth">
