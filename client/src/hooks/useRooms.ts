@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { supabase } from "../lib/supabase";
+import { slugFor } from "../lib/slug";
 import type { Database } from "../types/database";
 
 export type Room = Database["public"]["Tables"]["rooms"]["Row"];
 
 // Mirror server check constraint `^[a-z0-9-]{3,40}$` exactly — no /i flag.
-const SLUG_RE = /^[a-z0-9-]{3,40}$/;
 
 export function useRooms(userId: string | null) {
   const [rooms, setRooms] = useState<Room[]>([]);
@@ -32,23 +32,30 @@ export function useRooms(userId: string | null) {
   }, [refresh]);
 
   const createRoom = useCallback(
-    async (slug: string, name: string, isPrivate = false) => {
+    async (name: string, isPrivate = false) => {
       if (!userId) throw new Error("not authenticated");
-      const normalised = slug.trim().toLowerCase();
-      if (!SLUG_RE.test(normalised)) {
-        throw new Error("slug must be 3-40 chars, lowercase letters/digits/dash");
+      const trimmed = name.trim();
+      if (!trimmed || trimmed.length > 80) {
+        throw new Error("room name must be 1-80 characters");
       }
-      const { data, error } = await supabase
-        .from("rooms")
-        .insert({
-          slug: normalised,
-          name: name.trim() || normalised,
-          owner_id: userId,
-          is_private: isPrivate,
-        })
-        .select("*")
-        .single();
-      if (error) throw error;
+      const insert = () =>
+        supabase
+          .from("rooms")
+          .insert({
+            slug: slugFor(trimmed),
+            name: trimmed,
+            owner_id: userId,
+            is_private: isPrivate,
+          })
+          .select("*")
+          .single();
+
+      let { data, error } = await insert();
+      // 23505: the random id collided, so draw another
+      if (error?.code === "23505") {
+        ({ data, error } = await insert());
+      }
+      if (error || !data) throw error ?? new Error("create failed");
       await refresh();
       return data;
     },

@@ -29,7 +29,7 @@ export const CallHistory: React.FC<{ userId: string }> = ({ userId }) => {
         )
         .eq("user_id", userId)
         .order("joined_at", { ascending: false })
-        .limit(20);
+        .limit(5);
       if (cancelled) return;
       setLoading(false);
       if (error) {

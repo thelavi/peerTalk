@@ -72,7 +72,7 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
@@ -93,29 +93,12 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
     await waitFor(() =>
       expect(screen.getByText(/rls denied/i)).toBeInTheDocument()
-    );
-  });
-
-  it("surfaces a slug-validation error through handleCreate", async () => {
-    const App = await loadApp();
-    render(<App />);
-    await waitFor(() =>
-      expect(screen.getByText("Alice")).toBeInTheDocument()
-    );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
-      target: { value: "AB" }, // too short — useRooms throws
-    });
-    fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
-    await waitFor(() =>
-      expect(
-        screen.getByText(/slug must be 3-40 chars/i)
-      ).toBeInTheDocument()
     );
   });
 
@@ -165,7 +148,7 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
@@ -201,7 +184,7 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
@@ -227,7 +210,7 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
@@ -256,7 +239,7 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Alice")).toBeInTheDocument()
     );
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));
@@ -314,7 +297,7 @@ describe("App / Shell", () => {
       expect(screen.getByRole("button", { name: /rename/i })).toBeInTheDocument()
     );
     fireEvent.click(screen.getByRole("button", { name: /rename/i }));
-    fireEvent.change(screen.getByLabelText(/room name/i), {
+    fireEvent.change(screen.getByLabelText(/^room name/i), {
       target: { value: "Standup" },
     });
     fake.setTableResult("rooms", "select", {
@@ -325,14 +308,14 @@ describe("App / Shell", () => {
     await waitFor(() =>
       expect(screen.getByText("Standup")).toBeInTheDocument()
     );
-    expect(screen.queryByLabelText(/room name/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/^room name/i)).not.toBeInTheDocument();
   });
 
   it("pins a tile, unpins it, and lists people", async () => {
     const App = await loadApp();
     render(<App />);
     await waitFor(() => expect(screen.getByText("Alice")).toBeInTheDocument());
-    fireEvent.change(screen.getByPlaceholderText(/slug/i), {
+    fireEvent.change(screen.getByPlaceholderText(/room name/i), {
       target: { value: "demo" },
     });
     fireEvent.click(screen.getByRole("button", { name: /create \+ join/i }));

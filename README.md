@@ -5,7 +5,7 @@
 **Browser-to-browser video, voice & chat — built end-to-end on free tier.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-peer--talk--six.vercel.app-4f8cff?style=for-the-badge)](https://peer-talk-six.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-126%20passing-22c55e?style=for-the-badge)](#testing)
+[![Tests](https://img.shields.io/badge/tests-129%20passing-22c55e?style=for-the-badge)](#testing)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-22c55e?style=for-the-badge)](#testing)
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20TS%20·%20Vite%20·%20Supabase%20·%20WebRTC-1f2937?style=for-the-badge)](#tech-stack)
 
@@ -32,7 +32,7 @@ It is **not** a wrapper around a third-party SDK. The negotiation logic, signali
 | **Multi-peer video + voice** | Mesh topology, `Map<peerId, RTCPeerConnection>`, SRTP encryption (browser-default), supports up to ~4 peers before O(n²) bandwidth bites. |
 | **Real-time text chat** | Hybrid: peer-to-peer `RTCDataChannel` for live messages, Postgres + CDC replication as durable fallback for offline / late-joining peers. |
 | **Email/password auth** | Supabase Auth with JWT auto-refresh. A Postgres trigger auto-creates the `profiles` row on signup. |
-| **Persistent rooms** | Named rooms with unique slugs, private/public flag, owner role (added by DB trigger). Members can rename a room, and everyone in the call sees it live. |
+| **Persistent rooms** | Type a room name; the slug is made from it plus a random id, private/public flag, owner role (added by DB trigger). Members can rename a room, and everyone in the call sees it live. |
 | **Invite links + guests** | 24-hour invite token, name-only join through Supabase anonymous sign-in. Restrictive RLS stops guests creating, renaming or inviting. |
 | **Pre-join screen** | Camera preview, device picker, mute before entering. Falls back to audio only, with plain-language permission errors. |
 | **Lobby + moderation** | Guests wait until a member admits them; members can remove guests and revoke invite links. All checked in the database. |
@@ -192,7 +192,7 @@ npm run test:watch     # watch mode
 npm run coverage       # generates coverage/ HTML report
 ```
 
-**126 tests across 12 files** · ~93% statements, ~95% lines, ~84% branches.
+**129 tests across 13 files** · ~93% statements, ~95% lines, ~84% branches.
 
 Notable test patterns:
 

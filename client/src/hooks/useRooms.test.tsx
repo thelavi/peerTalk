@@ -33,21 +33,32 @@ describe("useRooms", () => {
     expect(result.current.rooms[0].slug).toBe("demo");
   });
 
-  it("rejects invalid slug", async () => {
+  it("rejects an empty or oversized name", async () => {
     const { useRooms } = await import("./useRooms");
     const { result } = renderHook(() => useRooms("u1"));
-    await expect(result.current.createRoom("AB", "name")).rejects.toThrow(
-      /slug/
-    );
-    await expect(
-      result.current.createRoom("Invalid Slug!", "name")
-    ).rejects.toThrow(/slug/);
+    for (const name of ["   ", "x".repeat(81)]) {
+      await expect(result.current.createRoom(name)).rejects.toThrow(/1-80/);
+    }
+  });
+
+  it("retries once when the slug is taken", async () => {
+    fake.setTableResult("rooms", "insert", {
+      data: null,
+      error: { code: "23505", message: "duplicate" },
+    });
+    const { useRooms } = await import("./useRooms");
+    const { result } = renderHook(() => useRooms("u1"));
+    await expect(result.current.createRoom("Demo")).rejects.toMatchObject({
+      code: "23505",
+    });
+    // the list on mount, the first try, the retry
+    expect(fake.from).toHaveBeenCalledTimes(3);
   });
 
   it("rejects createRoom when not authenticated", async () => {
     const { useRooms } = await import("./useRooms");
     const { result } = renderHook(() => useRooms(null));
-    await expect(result.current.createRoom("valid-slug", "n")).rejects.toThrow(
+    await expect(result.current.createRoom("n")).rejects.toThrow(
       /authenticated/
     );
   });
@@ -61,7 +72,7 @@ describe("useRooms", () => {
     const { result } = renderHook(() => useRooms("u1"));
     let created: unknown;
     await act(async () => {
-      created = await result.current.createRoom("demo2", "Demo2");
+      created = await result.current.createRoom("demo2");
     });
     expect((created as { slug: string }).slug).toBe("demo2");
   });
@@ -73,7 +84,7 @@ describe("useRooms", () => {
     });
     const { useRooms } = await import("./useRooms");
     const { result } = renderHook(() => useRooms("u1"));
-    await expect(result.current.createRoom("good-slug", "")).rejects.toBeDefined();
+    await expect(result.current.createRoom("good-slug")).rejects.toBeDefined();
   });
 
   it("joinRoomMembership throws if not authed", async () => {

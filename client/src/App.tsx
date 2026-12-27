@@ -126,7 +126,6 @@ const Shell: React.FC = () => {
   }, [notice]);
   const [shareLink, setShareLink] = useState<string | null>(null);
 
-  const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
   // null while not editing the room name
   const [draftName, setDraftName] = useState<string | null>(null);
@@ -163,10 +162,9 @@ const Shell: React.FC = () => {
     e.preventDefault();
     setError(null);
     try {
-      const room = await createRoom(newSlug, newName);
+      const room = await createRoom(newName);
       await joinRoomMembership(room.id);
       setPreJoin(room.id);
-      setNewSlug("");
       setNewName("");
     } catch (err) {
       setError(messageOf(err, "create failed"));
@@ -389,17 +387,14 @@ const Shell: React.FC = () => {
             <h2>Create a room</h2>
             <form className="lobby__create" onSubmit={handleCreate}>
               <input
-                value={newSlug}
-                onChange={(e) => setNewSlug(e.target.value)}
-                placeholder="slug (e.g. demo)"
-                required
-              />
-              <input
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="display name (optional)"
+                aria-label="new room name"
+                placeholder="room name (e.g. Team Sync)"
+                maxLength={80}
+                required
               />
-              <button type="submit" disabled={!newSlug.trim()}>
+              <button type="submit" disabled={!newName.trim()}>
                 Create + join
               </button>
             </form>
@@ -422,7 +417,6 @@ const Shell: React.FC = () => {
                 <li key={r.id}>
                   <div>
                     <strong>{r.name}</strong>
-                    <code>{r.slug}</code>
                   </div>
                   <button onClick={() => handleJoin(r.id)}>Join</button>
                 </li>
