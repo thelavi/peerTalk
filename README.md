@@ -5,7 +5,7 @@
 **Browser-to-browser video, voice & chat — built end-to-end on free tier.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-peer--talk--six.vercel.app-4f8cff?style=for-the-badge)](https://peer-talk-six.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-129%20passing-22c55e?style=for-the-badge)](#testing)
+[![Tests](https://img.shields.io/badge/tests-132%20passing-22c55e?style=for-the-badge)](#testing)
 [![Coverage](https://img.shields.io/badge/coverage-93%25-22c55e?style=for-the-badge)](#testing)
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20TS%20·%20Vite%20·%20Supabase%20·%20WebRTC-1f2937?style=for-the-badge)](#tech-stack)
 
@@ -192,7 +192,7 @@ npm run test:watch     # watch mode
 npm run coverage       # generates coverage/ HTML report
 ```
 
-**129 tests across 13 files** · ~93% statements, ~95% lines, ~84% branches.
+**132 tests across 13 files** · ~93% statements, ~95% lines, ~84% branches.
 
 Notable test patterns:
 

@@ -8,6 +8,8 @@ export type ChannelHandlers = {
   broadcast: Array<(payload: { payload: unknown }) => void>;
   postgresChanges: Array<(payload: { new: unknown }) => void>;
   roomUpdates: Array<() => void>;
+  joins: Array<(payload: { key: string }) => void>;
+  byes: Array<(payload: { payload: unknown }) => void>;
 };
 
 export type FakeChannel = {
@@ -35,6 +37,8 @@ function makeChannel(topic: string): FakeChannel {
     broadcast: [],
     postgresChanges: [],
     roomUpdates: [],
+    joins: [],
+    byes: [],
   };
   const sent: Array<{ event: string; payload: unknown }> = [];
 
@@ -44,7 +48,12 @@ function makeChannel(topic: string): FakeChannel {
     handlers,
     sent,
     on: vi.fn((eventType: string, filter: unknown, cb: unknown) => {
-      if (eventType === "presence") {
+      const event = (filter as { event?: string } | undefined)?.event;
+      if (eventType === "presence" && event === "join") {
+        handlers.joins.push(cb as (p: { key: string }) => void);
+      } else if (eventType === "broadcast" && event === "bye") {
+        handlers.byes.push(cb as (p: { payload: unknown }) => void);
+      } else if (eventType === "presence") {
         handlers.presence.push(cb as (p: unknown) => void);
       } else if (eventType === "broadcast") {
         handlers.broadcast.push(cb as (p: { payload: unknown }) => void);

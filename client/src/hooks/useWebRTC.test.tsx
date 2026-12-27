@@ -844,3 +844,70 @@ describe("useWebRTC: room updates", () => {
     expect(onRoomUpdate).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useWebRTC: departures", () => {
+  async function withBob() {
+    const view = await renderUseWebRTC("alice");
+    await act(async () => {
+      await view.result.current.joinRoom("r");
+    });
+    const channel = fake.channels[0];
+    act(() => channel.firePresenceSync({ alice: {}, bob: {} }));
+    return { ...view, channel };
+  }
+
+  it("drops a peer on goodbye and stays that way until they rejoin", async () => {
+    const { result, channel } = await withBob();
+    act(() => channel.handlers.byes[0]({ payload: { userId: "bob" } }));
+    expect(result.current.peers).toEqual([]);
+
+    // presence has not caught up, and a late candidate arrives
+    act(() => {
+      channel.firePresenceSync({ alice: {}, bob: {} });
+      channel.fireBroadcast("signal", {
+        to: "alice",
+        from: "bob",
+        data: { candidate: { candidate: "late" } },
+      });
+    });
+    expect(result.current.peers).toEqual([]);
+
+    act(() => {
+      channel.handlers.joins[0]({ key: "bob" });
+      channel.firePresenceSync({ alice: {}, bob: {} });
+    });
+    expect(result.current.peers).toEqual(["bob"]);
+  });
+
+  it("gives up on a connection that stays down", async () => {
+    const view = await renderUseWebRTC("alice");
+    await act(async () => {
+      await view.result.current.joinRoom("r");
+    });
+    vi.useFakeTimers();
+    act(() => fake.channels[0].firePresenceSync({ alice: {}, bob: {} }));
+    const pc = FakeRTCPeerConnection.instances[0];
+    act(() => pc.fireConnectionState("connected"));
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(view.result.current.peers).toEqual(["bob"]);
+
+    act(() => pc.fireConnectionState("disconnected"));
+    act(() => vi.advanceTimersByTime(30_000));
+    expect(view.result.current.peers).toEqual([]);
+    vi.useRealTimers();
+  });
+
+  it("says goodbye on leave and when the page is closed", async () => {
+    const { result, channel } = await withBob();
+    const goodbye = { event: "bye", payload: { userId: "alice" } };
+    act(() => {
+      window.dispatchEvent(new Event("pagehide"));
+    });
+    expect(channel.sent).toContainEqual(goodbye);
+    channel.sent.length = 0;
+    await act(async () => {
+      await result.current.leaveRoom();
+    });
+    expect(channel.sent).toContainEqual(goodbye);
+  });
+});

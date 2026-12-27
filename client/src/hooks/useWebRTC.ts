@@ -11,6 +11,8 @@ import type {
 
 const MAX_CHAT_BYTES = 8 * 1024; // 8 KB ceiling for DataChannel chat payloads
 const MAX_ICE_RESTARTS = 2;
+// a connection that stays down this long is treated as gone
+const GIVE_UP_MS = 30_000;
 
 export type ConnectionStatus = "connecting" | "connected" | "reconnecting";
 export type PeerMedia = { mic: boolean; cam: boolean };
@@ -41,6 +43,7 @@ type PeerState = {
   makingOffer: boolean;
   ignoreOffer: boolean;
   restarts: number;
+  giveUp?: ReturnType<typeof setTimeout>;
   dataChannel?: RTCDataChannel;
 };
 
@@ -87,6 +90,8 @@ export function useWebRTC({
   const callJoinedAtRef = useRef<number>(0);
   // removed peers are ignored even if they linger on the channel
   const blockedRef = useRef<Set<string>>(new Set());
+  // said goodbye; ignored until they join the channel again
+  const goneRef = useRef<Set<string>>(new Set());
 
   const [roomId, setRoomId] = useState<string | null>(null);
   const [peers, setPeers] = useState<string[]>([]);
@@ -107,6 +112,7 @@ export function useWebRTC({
   const removePeer = useCallback((peerId: string) => {
     const state = peersRef.current.get(peerId);
     if (!state) return; // already cleaned up (presence vs onconnectionstatechange race)
+    clearTimeout(state.giveUp);
     state.dataChannel?.close();
     state.pc.close();
     peersRef.current.delete(peerId);
@@ -218,8 +224,16 @@ export function useWebRTC({
         setRemoteStreams((curr) => ({ ...curr, [peerId]: stream }));
       };
 
-      const mark = (status: ConnectionStatus) =>
+      const mark = (status: ConnectionStatus) => {
         setConnections((curr) => ({ ...curr, [peerId]: status }));
+        if (status === "connected") {
+          clearTimeout(state.giveUp);
+          state.giveUp = undefined;
+        } else {
+          // not restarted on every change, or a flapping peer would never expire
+          state.giveUp ??= setTimeout(() => removePeer(peerId), GIVE_UP_MS);
+        }
+      };
       mark("connecting");
 
       pc.onconnectionstatechange = () => {
@@ -295,7 +309,8 @@ export function useWebRTC({
 
   const handleSignal = useCallback(
     async (from: string, data: SignalData) => {
-      if (blockedRef.current.has(from)) return;
+      // late signals must not bring back someone who has left
+      if (blockedRef.current.has(from) || goneRef.current.has(from)) return;
       const state = createPeer(from, false);
       try {
         if ("description" in data && data.description) {
@@ -414,6 +429,7 @@ export function useWebRTC({
       if (!userId) throw new Error("not authenticated");
       const stream = await ensureLocalStream(prepared);
       blockedRef.current = new Set();
+      goneRef.current = new Set();
       setRemoved(false);
       await loadChatHistory(room);
       await startCallSession(room);
@@ -437,7 +453,10 @@ export function useWebRTC({
       channel.on("presence", { event: "sync" }, () => {
         const state = channel.presenceState();
         const present = Object.keys(state).filter(
-          (id) => id !== userId && !blockedRef.current.has(id)
+          (id) =>
+            id !== userId &&
+            !blockedRef.current.has(id) &&
+            !goneRef.current.has(id)
         );
         const media: Record<string, PeerMedia> = {};
         present.forEach((id) => {
@@ -456,6 +475,18 @@ export function useWebRTC({
         peersRef.current.forEach((_, peerId) => {
           if (!present.includes(peerId)) removePeer(peerId);
         });
+      });
+
+      channel.on("presence", { event: "join" }, ({ key }) => {
+        goneRef.current.delete(key);
+      });
+
+      // Don't wait for the server to notice: phones are often slow to drop.
+      channel.on("broadcast", { event: "bye" }, ({ payload }) => {
+        const from = (payload as { userId?: unknown }).userId;
+        if (typeof from !== "string" || from === userId) return;
+        goneRef.current.add(from);
+        removePeer(from);
       });
 
       channel.on("broadcast", { event: "signal" }, ({ payload }) => {
@@ -548,13 +579,32 @@ export function useWebRTC({
     ]
   );
 
+  const sayGoodbye = useCallback(async () => {
+    await channelRef.current?.send({
+      type: "broadcast",
+      event: "bye",
+      payload: { userId },
+    });
+  }, [userId]);
+
+  // closing the tab never reaches leaveRoom
+  useEffect(() => {
+    const onPageHide = () => void sayGoodbye();
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [sayGoodbye]);
+
   const leaveRoom = useCallback(async () => {
+    await sayGoodbye();
     await endCallSession();
     if (channelRef.current) {
       await supabase.removeChannel(channelRef.current);
       channelRef.current = null;
     }
-    peersRef.current.forEach((state) => state.pc.close());
+    peersRef.current.forEach((state) => {
+      clearTimeout(state.giveUp);
+      state.pc.close();
+    });
     peersRef.current.clear();
     setPeers([]);
     setRemoteStreams({});
@@ -568,13 +618,16 @@ export function useWebRTC({
     setConnections({});
     setPeerMedia({});
     setRemoved(false);
-  }, [endCallSession, stopLocalMedia]);
+  }, [endCallSession, sayGoodbye, stopLocalMedia]);
 
   useEffect(() => {
     return () => {
       void endCallSession();
       if (channelRef.current) void supabase.removeChannel(channelRef.current);
-      peersRef.current.forEach((s) => s.pc.close());
+      peersRef.current.forEach((s) => {
+        clearTimeout(s.giveUp);
+        s.pc.close();
+      });
       stopLocalMedia();
     };
   }, [endCallSession, stopLocalMedia]);
