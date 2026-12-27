@@ -97,14 +97,24 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       dc.onmessage = (e) => {
         if (typeof e.data !== "string" || e.data.length > MAX_CHAT_BYTES) return;
         try {
-          const raw = JSON.parse(e.data) as { text?: unknown; ts?: unknown };
-          const { text, ts } = raw;
-          if (typeof text !== "string" || typeof ts !== "number") return;
+          const raw = JSON.parse(e.data) as {
+            id?: unknown;
+            text?: unknown;
+            ts?: unknown;
+          };
+          const { id, text, ts } = raw;
+          if (
+            typeof id !== "string" ||
+            typeof text !== "string" ||
+            typeof ts !== "number"
+          )
+            return;
           const safeText = text.slice(0, 2000);
-          setMessages((m) => [
-            ...m,
-            { id: `${peerId}-${ts}`, from: peerId, text: safeText, ts },
-          ]);
+          setMessages((m) =>
+            m.some((msg) => msg.id === id)
+              ? m
+              : [...m, { id, from: peerId, text: safeText, ts }]
+          );
         } catch {
           // ignore malformed
         }
@@ -142,7 +152,9 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       setPeers((curr) => (curr.includes(peerId) ? curr : [...curr, peerId]));
 
       localStreamRef.current?.getTracks().forEach((track) => {
-        pc.addTrack(track, localStreamRef.current!);
+        const outgoing =
+          track.kind === "video" ? screenTrackRef.current ?? track : track;
+        pc.addTrack(outgoing, localStreamRef.current!);
       });
 
       pc.onnegotiationneeded = async () => {
@@ -254,6 +266,15 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
     return stream;
   }, []);
 
+  const stopLocalMedia = useCallback(() => {
+    localStreamRef.current?.getTracks().forEach((t) => t.stop());
+    if (screenTrackRef.current) screenTrackRef.current.onended = null;
+    screenTrackRef.current?.stop();
+    localStreamRef.current = null;
+    camTrackRef.current = null;
+    screenTrackRef.current = null;
+  }, []);
+
   // ---- chat persistence -------------------------------------------------
 
   const loadChatHistory = useCallback(async (room: string) => {
@@ -262,14 +283,14 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       .select("id, sender_id, body, created_at")
       .eq("room_id", room)
       .is("deleted_at", null)
-      .order("created_at", { ascending: true })
+      .order("created_at", { ascending: false })
       .limit(100);
     if (error) {
       console.error("[loadChatHistory]", error);
       return;
     }
     setMessages(
-      data.map((row) => ({
+      [...data].reverse().map((row) => ({
         id: row.id,
         from: row.sender_id,
         text: row.body,
@@ -425,16 +446,21 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
     setRemoteStreams({});
     setMessages([]);
     setRoomId(null);
-  }, [endCallSession]);
+    stopLocalMedia();
+    setLocalStream(null);
+    setMicOn(true);
+    setCamOn(true);
+    setScreenSharing(false);
+  }, [endCallSession, stopLocalMedia]);
 
   useEffect(() => {
     return () => {
       void endCallSession();
       if (channelRef.current) void supabase.removeChannel(channelRef.current);
       peersRef.current.forEach((s) => s.pc.close());
-      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      stopLocalMedia();
     };
-  }, [endCallSession]);
+  }, [endCallSession, stopLocalMedia]);
 
   // ---- media controls ---------------------------------------------------
 
@@ -461,13 +487,22 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
     });
   }, []);
 
+  const stopScreenShare = useCallback(() => {
+    const camTrack = camTrackRef.current;
+    if (camTrack) replaceVideoTrackOnPeers(camTrack);
+    const screenTrack = screenTrackRef.current;
+    screenTrackRef.current = null;
+    if (screenTrack) {
+      screenTrack.onended = null;
+      screenTrack.stop();
+    }
+    setLocalStream(localStreamRef.current);
+    setScreenSharing(false);
+  }, [replaceVideoTrackOnPeers]);
+
   const toggleScreenShare = useCallback(async () => {
     if (screenSharing) {
-      const camTrack = camTrackRef.current;
-      if (camTrack) replaceVideoTrackOnPeers(camTrack);
-      screenTrackRef.current?.stop();
-      screenTrackRef.current = null;
-      setScreenSharing(false);
+      stopScreenShare();
       return;
     }
     try {
@@ -476,21 +511,16 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       if (!track) throw new Error("no video track from getDisplayMedia");
       screenTrackRef.current = track;
       replaceVideoTrackOnPeers(track);
-      track.onended = () => {
-        const camTrack = camTrackRef.current;
-        if (camTrack) replaceVideoTrackOnPeers(camTrack);
-        screenTrackRef.current = null;
-        setScreenSharing(false);
-      };
+      // Fired when the user ends sharing from the browser's own UI.
+      track.onended = stopScreenShare;
+      setLocalStream(new MediaStream([track]));
       setScreenSharing(true);
     } catch (err) {
       // User denied prompt or no source picked. Stay in cam mode.
       console.warn("[toggleScreenShare]", err);
-      screenTrackRef.current?.stop();
-      screenTrackRef.current = null;
-      setScreenSharing(false);
+      stopScreenShare();
     }
-  }, [replaceVideoTrackOnPeers, screenSharing]);
+  }, [replaceVideoTrackOnPeers, screenSharing, stopScreenShare]);
 
   // ---- chat send (DC fast path + DB durable) ----------------------------
 
@@ -499,13 +529,14 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       const trimmed = text.trim().slice(0, 2000);
       if (!trimmed || !userId || !roomId) return;
       const ts = Date.now();
-      const tempId = `${userId}-${ts}`;
+      // Shared by the DataChannel and DB copies so receivers can dedupe them.
+      const id = crypto.randomUUID();
 
       // 1. optimistic local
-      setMessages((m) => [...m, { id: tempId, from: userId, text: trimmed, ts }]);
+      setMessages((m) => [...m, { id, from: userId, text: trimmed, ts }]);
 
       // 2. DataChannel push to online peers (cap payload size as defense)
-      const dcPayload = JSON.stringify({ text: trimmed, ts });
+      const dcPayload = JSON.stringify({ id, text: trimmed, ts });
       if (dcPayload.length <= MAX_CHAT_BYTES) {
         peersRef.current.forEach((state) => {
           if (state.dataChannel?.readyState === "open") {
@@ -517,7 +548,7 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       // 3. DB persist (also triggers postgres_changes for offline peers)
       const { error } = await supabase
         .from("messages")
-        .insert({ room_id: roomId, sender_id: userId, body: trimmed });
+        .insert({ id, room_id: roomId, sender_id: userId, body: trimmed });
       if (error) console.error("[sendChat persist]", error);
     },
     [roomId, userId]

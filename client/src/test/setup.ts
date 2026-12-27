@@ -141,6 +141,11 @@ beforeEach(() => {
   vi.stubEnv("VITE_SUPABASE_ANON_KEY", "test-anon-key");
 
   // media + WebRTC globals
+  Object.defineProperty(globalThis, "MediaStream", {
+    configurable: true,
+    writable: true,
+    value: FakeMediaStream,
+  });
   Object.defineProperty(globalThis, "RTCPeerConnection", {
     configurable: true,
     writable: true,

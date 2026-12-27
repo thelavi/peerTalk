@@ -91,6 +91,7 @@ export type Database = {
           deleted_at: string | null;
         };
         Insert: {
+          id?: string;
           room_id: string;
           sender_id: string;
           body: string;

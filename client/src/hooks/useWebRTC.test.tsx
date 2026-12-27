@@ -405,7 +405,7 @@ describe("useWebRTC: DataChannel chat", () => {
     const dc = new FakeDataChannel("chat");
     act(() => pc.fireDataChannel(dc));
     act(() =>
-      dc.onmessage?.({ data: JSON.stringify({ text: "hi", ts: 123 }) })
+      dc.onmessage?.({ data: JSON.stringify({ id: "m-1", text: "hi", ts: 123 }) })
     );
     await waitFor(() => expect(result.current.messages).toHaveLength(1));
     expect(result.current.messages[0].text).toBe("hi");
@@ -700,5 +700,112 @@ describe("useWebRTC: leaveRoom + cleanup", () => {
     const pc = FakeRTCPeerConnection.instances[0];
     unmount();
     expect(pc.closed).toBe(true);
+  });
+});
+
+describe("useWebRTC: regressions", () => {
+  async function joinWithPeer(me = "zach", peer = "bob") {
+    const rendered = await renderUseWebRTC(me);
+    await act(async () => {
+      await rendered.result.current.joinRoom("r");
+    });
+    act(() => fake.channels[0].firePresenceSync({ [me]: {}, [peer]: {} }));
+    return rendered;
+  }
+
+  it("shows a message once when it arrives over both DataChannel and Postgres", async () => {
+    const sender = await joinWithPeer("alice", "bob");
+    const out = FakeRTCPeerConnection.instances[0].dataChannels[0];
+    await act(async () => {
+      await sender.result.current.sendChat("hi");
+    });
+    const wire = out.sent[0] as string;
+    const { id } = JSON.parse(wire) as { id: string };
+    const insert = fake.from.mock.results
+      .map((r) => r.value)
+      .filter((_, i) => fake.from.mock.calls[i][0] === "messages")
+      .at(-1);
+    expect(insert.insert).toHaveBeenCalledWith(expect.objectContaining({ id }));
+    sender.unmount();
+
+    FakeRTCPeerConnection.instances = [];
+    fake = createFakeSupabase();
+    const receiver = await joinWithPeer("zach", "alice");
+    const dc = new FakeDataChannel("chat");
+    act(() => FakeRTCPeerConnection.instances[0].fireDataChannel(dc));
+    act(() => dc.onmessage?.({ data: wire }));
+    act(() =>
+      fake.channels[0].firePostgresInsert({
+        id,
+        sender_id: "alice",
+        body: "hi",
+        created_at: "2026-05-15T10:00:00Z",
+      })
+    );
+    act(() => dc.onmessage?.({ data: wire }));
+    expect(receiver.result.current.messages).toHaveLength(1);
+  });
+
+  it("stops camera and mic on leaveRoom and asks for fresh media on rejoin", async () => {
+    const { result } = await joinWithPeer();
+    const tracks = result.current.localStream!.getTracks();
+    act(() => result.current.toggleMic());
+    await act(async () => {
+      await result.current.leaveRoom();
+    });
+    expect(tracks.map((t) => t.readyState)).toEqual(["ended", "ended"]);
+    expect(result.current.localStream).toBeNull();
+    expect(result.current.micOn).toBe(true);
+    await act(async () => {
+      await result.current.joinRoom("r");
+    });
+    expect(navigator.mediaDevices.getUserMedia).toHaveBeenCalledTimes(2);
+  });
+
+  it("loads the newest messages and shows them oldest first", async () => {
+    const row = (id: string, body: string) => ({
+      id,
+      body,
+      sender_id: "bob",
+      created_at: "2026-05-15T10:00:00Z",
+    });
+    fake.setTableResult("messages", "select", {
+      data: [row("m2", "newer"), row("m1", "older")],
+      error: null,
+    });
+    const { result } = await renderUseWebRTC("alice");
+    await act(async () => {
+      await result.current.joinRoom("r");
+    });
+    const index = fake.from.mock.calls.findIndex((c) => c[0] === "messages");
+    expect(fake.from.mock.results[index].value.order).toHaveBeenCalledWith(
+      "created_at",
+      { ascending: false }
+    );
+    expect(result.current.messages.map((m) => m.text)).toEqual(["older", "newer"]);
+  });
+
+  it("sends the screen to late joiners and previews it locally", async () => {
+    const { result } = await renderUseWebRTC("alice");
+    await act(async () => {
+      await result.current.joinRoom("r");
+    });
+    const camStream = result.current.localStream;
+    await act(async () => {
+      await result.current.toggleScreenShare();
+    });
+    const screenTrack = result.current.localStream!.getVideoTracks()[0];
+    expect(result.current.localStream).not.toBe(camStream);
+
+    act(() => fake.channels[0].firePresenceSync({ alice: {}, bob: {} }));
+    const video = FakeRTCPeerConnection.instances[0]
+      .getSenders()
+      .find((s) => s.track?.kind === "video");
+    expect(video!.track).toBe(screenTrack);
+
+    await act(async () => {
+      await result.current.toggleScreenShare();
+    });
+    expect(result.current.localStream).toBe(camStream);
   });
 });

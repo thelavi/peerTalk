@@ -5,7 +5,7 @@
 **Browser-to-browser video, voice & chat — built end-to-end on free tier.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-peer--talk--six.vercel.app-4f8cff?style=for-the-badge)](https://peer-talk-six.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-95%20passing-22c55e?style=for-the-badge)](#testing)
+[![Tests](https://img.shields.io/badge/tests-99%20passing-22c55e?style=for-the-badge)](#testing)
 [![Coverage](https://img.shields.io/badge/coverage-96%25-22c55e?style=for-the-badge)](#testing)
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20TS%20·%20Vite%20·%20Supabase%20·%20WebRTC-1f2937?style=for-the-badge)](#tech-stack)
 
@@ -145,7 +145,7 @@ peerTalk/
 │   │   ├── types/database.ts        # hand-rolled Supabase row types
 │   │   └── test/                    # fakes for WebRTC + Supabase
 │   ├── vite.config.ts
-│   ├── vitest.config.ts             # coverage thresholds enforced in CI
+│   ├── vitest.config.ts             # coverage thresholds enforced by `npm run coverage`
 │   └── vercel.json                  # SPA rewrites that don't break /assets
 ├── supabase/
 │   └── migrations/0001_init.sql     # schema + RLS + triggers + Realtime publication
@@ -178,7 +178,7 @@ npm run test:watch     # watch mode
 npm run coverage       # generates coverage/ HTML report
 ```
 
-**95 tests across 9 files** · ~96% statements / lines, 100% functions on every hook + every component, 87% branches.
+**99 tests across 9 files** · ~96% statements / lines, 100% functions on every hook + every component, 87% branches.
 
 Notable test patterns:
 
