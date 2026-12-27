@@ -5,7 +5,7 @@
 **Browser-to-browser video, voice & chat — built end-to-end on free tier.**
 
 [![Live demo](https://img.shields.io/badge/live%20demo-peer--talk--six.vercel.app-4f8cff?style=for-the-badge)](https://peer-talk-six.vercel.app)
-[![Tests](https://img.shields.io/badge/tests-99%20passing-22c55e?style=for-the-badge)](#testing)
+[![Tests](https://img.shields.io/badge/tests-108%20passing-22c55e?style=for-the-badge)](#testing)
 [![Coverage](https://img.shields.io/badge/coverage-96%25-22c55e?style=for-the-badge)](#testing)
 [![Stack](https://img.shields.io/badge/stack-React%2019%20·%20TS%20·%20Vite%20·%20Supabase%20·%20WebRTC-1f2937?style=for-the-badge)](#tech-stack)
 
@@ -148,7 +148,7 @@ peerTalk/
 │   ├── vitest.config.ts             # coverage thresholds enforced by `npm run coverage`
 │   └── vercel.json                  # SPA rewrites that don't break /assets
 ├── supabase/
-│   └── migrations/0001_init.sql     # schema + RLS + triggers + Realtime publication
+│   └── migrations/                  # schema, RLS, triggers, security hardening
 └── README.md
 ```
 
@@ -164,7 +164,7 @@ npm install
 npm run dev                          # http://localhost:3000
 ```
 
-For the backend: create a Supabase project (free tier), open SQL editor, paste `supabase/migrations/0001_init.sql`, run it. Done.
+For the backend: create a Supabase project (free tier), open SQL editor, run `supabase/migrations/0001_init.sql` then `0002_security_hardening.sql` and `0003_room_rename.sql`. Finally, turn off **Allow public access** under Realtime → Settings, so that only room members can join a room's signaling channel.
 
 For TURN (optional, only needed if peers sit behind symmetric NAT / corporate firewalls): sign up free at [metered.ca](https://www.metered.ca/tools/openrelay/) and paste the credentials into `.env.local`.
 
@@ -178,7 +178,7 @@ npm run test:watch     # watch mode
 npm run coverage       # generates coverage/ HTML report
 ```
 
-**99 tests across 9 files** · ~96% statements / lines, 100% functions on every hook + every component, 87% branches.
+**108 tests across 10 files** · ~96% statements / lines, 100% functions on every hook + every component, 87% branches.
 
 Notable test patterns:
 

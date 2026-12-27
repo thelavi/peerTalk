@@ -2,31 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useWebRTC } from "./hooks/useWebRTC";
 import { useAuth } from "./hooks/useAuth";
 import { useRooms } from "./hooks/useRooms";
+import { useProfiles } from "./hooks/useProfiles";
+import { useSpeaking } from "./hooks/useSpeaking";
+import { VideoTile } from "./components/VideoTile";
 import { AuthGate } from "./components/AuthGate";
 import { CallHistory } from "./components/CallHistory";
 import "./App.css";
 
-const RemoteVideo: React.FC<{ stream: MediaStream; peerId: string }> = ({
-  stream,
-  peerId,
-}) => {
-  const ref = useRef<HTMLVideoElement>(null);
-  useEffect(() => {
-    if (ref.current) ref.current.srcObject = stream;
-  }, [stream]);
-  return (
-    <div className="tile">
-      <video ref={ref} autoPlay playsInline>
-        <track kind="captions" />
-      </video>
-      <span className="tile__label">{peerId.slice(0, 6)}</span>
-    </div>
-  );
-};
-
 const Shell: React.FC = () => {
   const { user, signOut } = useAuth();
   const userId = user?.id ?? null;
+  const { rooms, createRoom, joinRoomMembership, renameRoom, refresh } =
+    useRooms(userId);
   const {
     roomId,
     peers,
@@ -42,23 +29,67 @@ const Shell: React.FC = () => {
     toggleCam,
     toggleScreenShare,
     sendChat,
-  } = useWebRTC({ userId });
-  const { rooms, createRoom, joinRoomMembership, refresh } = useRooms(userId);
+  } = useWebRTC({ userId, onRoomUpdate: refresh });
+
+  const names = useProfiles([
+    ...(userId ? [userId] : []),
+    ...peers,
+    ...messages.map((m) => m.from),
+  ]);
+  // Short id until the profile loads.
+  const nameOf = (id: string) => names[id] ?? id.slice(0, 6);
+  const roomName = rooms.find((r) => r.id === roomId)?.name;
+
+  const speaking = useSpeaking({
+    ...remoteStreams,
+    ...(userId && localStream && micOn ? { [userId]: localStream } : {}),
+  });
+  const [pinnedId, setPinnedId] = useState<string | null>(null);
+  const [lastSpeakerId, setLastSpeakerId] = useState<string | null>(null);
+  const [panel, setPanel] = useState<"chat" | "people">("chat");
+
+  // Follow the other people's voices; stay put while the current one talks.
+  useEffect(() => {
+    const others = speaking.filter((id) => id !== userId);
+    if (others.length === 0) return;
+    setLastSpeakerId((curr) =>
+      curr && others.includes(curr) ? curr : others[0]
+    );
+  }, [speaking, userId]);
+
+  const tiles = [
+    ...(userId ? [{ id: userId, name: "you", stream: localStream }] : []),
+    ...Object.entries(remoteStreams).map(([id, stream]) => ({
+      id,
+      name: nameOf(id),
+      stream,
+    })),
+  ];
+  const present = (id: string | null) => tiles.some((t) => t.id === id);
+  // Two people sit side by side. Otherwise a pin wins, then the latest
+  // speaker, then whoever else is here.
+  const split = tiles.length === 2 && !present(pinnedId);
+  const featuredId = split
+    ? null
+    : present(pinnedId)
+    ? pinnedId
+    : present(lastSpeakerId)
+      ? lastSpeakerId
+      : (tiles[1] ?? tiles[0])?.id;
+  const speaker = tiles.find((t) => speaking.includes(t.id));
+  const status = speaker
+    ? speaker.id === userId
+      ? "You are speaking"
+      : `${speaker.name} is speaking`
+    : "";
 
   const [newSlug, setNewSlug] = useState("");
   const [newName, setNewName] = useState("");
+  // null while not editing the room name
+  const [draftName, setDraftName] = useState<string | null>(null);
   const [chatInput, setChatInput] = useState("");
   const [error, setError] = useState<string | null>(null);
   const chatLogRef = useRef<HTMLDivElement>(null);
-
-  const attachLocal = useCallback(
-    (el: HTMLVideoElement | null) => {
-      if (el && localStream && el.srcObject !== localStream) {
-        el.srcObject = localStream;
-      }
-    },
-    [localStream]
-  );
 
   // auto-scroll chat to bottom on new message
   useEffect(() => {
@@ -99,6 +130,27 @@ const Shell: React.FC = () => {
     }
   };
 
+  const handleRename = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!roomId || draftName === null) return;
+    setError(null);
+    try {
+      await renameRoom(roomId, draftName);
+      setDraftName(null);
+    } catch (err) {
+      setError(messageOf(err, "rename failed"));
+    }
+  };
+
+  const handleLeave = async () => {
+    setDraftName(null);
+    setError(null);
+    setPinnedId(null);
+    setLastSpeakerId(null);
+    setPanel("chat");
+    await leaveRoom();
+  };
+
   const handleJoin = async (id: string) => {
     setError(null);
     try {
@@ -111,24 +163,19 @@ const Shell: React.FC = () => {
   };
 
   return (
-    <div className="app">
-      <header className="app__header">
-        <h1>peerTalk</h1>
-        <div className="muted">
-          <code>{user?.email}</code>
-          {roomId && (
-            <>
-              {" · room "}
-              <code>{roomId.slice(0, 8)}</code>
-              {" · "}
-              {peers.length + 1} peer(s)
-            </>
-          )}
-          <button className="link" type="button" onClick={handleSignOut}>
-            sign out
-          </button>
-        </div>
-      </header>
+    <div className={inCall ? "app app--call" : "app"}>
+      {!inCall && (
+        <header className="app__header">
+          <h1>peerTalk</h1>
+          <div className="muted">
+            <strong>{(userId && names[userId]) ?? "…"}</strong>
+            {" · "}
+            <button className="link" type="button" onClick={handleSignOut}>
+              sign out
+            </button>
+          </div>
+        </header>
+      )}
 
       {!inCall && (
         <section className="lobby">
@@ -182,31 +229,118 @@ const Shell: React.FC = () => {
 
       {inCall && (
         <section className="call">
-          <div className="grid">
-            <div className="tile tile--self">
-              <video ref={attachLocal} autoPlay playsInline muted>
-                <track kind="captions" />
-              </video>
-              <span className="tile__label">you</span>
+          <div className="stage">
+            <div className="stage__top">
+              <div>
+                <h1 className="stage__title">
+                  {roomName ?? roomId?.slice(0, 8)}
+                </h1>
+                <div className="stage__status muted" aria-live="polite">
+                  {status}
+                </div>
+              </div>
+              <button className="pill" onClick={toggleScreenShare}>
+                {screenSharing ? "Stop share" : "Share screen"}
+              </button>
             </div>
-            {Object.entries(remoteStreams).map(([peerId, stream]) => (
-              <RemoteVideo key={peerId} peerId={peerId} stream={stream} />
-            ))}
-          </div>
+            {error && <p className="error">{error}</p>}
+            <div
+              className={split ? "grid grid--split" : "grid"}
+              style={
+                {
+                  // at least three columns, so a lone strip tile keeps its shape
+                  "--strip": Math.max(tiles.length - 1, 3),
+                } as React.CSSProperties
+              }
+            >
+              {tiles.map((tile) => (
+                <VideoTile
+                  key={tile.id}
+                  stream={tile.stream}
+                  name={tile.name}
+                  isSelf={tile.id === userId}
+                  isScreen={tile.id === userId && screenSharing}
+                  featured={tile.id === featuredId}
+                  speaking={speaking.includes(tile.id)}
+                  pinned={tile.id === pinnedId}
+                  onTogglePin={() =>
+                    setPinnedId(tile.id === pinnedId ? null : tile.id)
+                  }
+                />
+              ))}
+            </div>
 
-          <div className="controls">
-            <button onClick={toggleMic}>{micOn ? "Mute" : "Unmute"}</button>
-            <button onClick={toggleCam}>{camOn ? "Cam off" : "Cam on"}</button>
-            <button onClick={toggleScreenShare}>
-              {screenSharing ? "Stop share" : "Share screen"}
-            </button>
-            <button className="danger" onClick={leaveRoom}>
-              Leave
-            </button>
+            {draftName === null ? (
+              <div className="controls">
+                <button className="pill" onClick={toggleMic}>
+                  {micOn ? "Mute" : "Unmute"}
+                </button>
+                <button className="pill" onClick={toggleCam}>
+                  {camOn ? "Camera off" : "Camera on"}
+                </button>
+                <button
+                  className="pill"
+                  onClick={() => setDraftName(roomName ?? "")}
+                >
+                  Rename room
+                </button>
+                <button className="pill danger" onClick={handleLeave}>
+                  Leave
+                </button>
+              </div>
+            ) : (
+              <form className="controls" onSubmit={handleRename}>
+                <input
+                  aria-label="room name"
+                  value={draftName}
+                  onChange={(e) => setDraftName(e.target.value)}
+                  maxLength={80}
+                  autoFocus
+                />
+                <button className="pill" type="submit" disabled={!draftName.trim()}>
+                  Save
+                </button>
+                <button
+                  className="pill"
+                  type="button"
+                  onClick={() => setDraftName(null)}
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
           </div>
 
           <aside className="chat">
-            <h3>chat</h3>
+            <div className="chat__tabs">
+              <button
+                type="button"
+                aria-pressed={panel === "chat"}
+                onClick={() => setPanel("chat")}
+              >
+                Chat
+              </button>
+              <button
+                type="button"
+                aria-pressed={panel === "people"}
+                onClick={() => setPanel("people")}
+              >
+                People ({tiles.length})
+              </button>
+            </div>
+            {panel === "people" ? (
+              <ul className="people">
+                {tiles.map((tile) => (
+                  <li key={tile.id}>
+                    <span>{tile.name}</span>
+                    <span className="muted">
+                      {speaking.includes(tile.id) ? "speaking" : ""}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <>
             <div className="chat__log" ref={chatLogRef}>
               {messages.length === 0 && (
                 <p className="muted">no messages yet</p>
@@ -214,9 +348,9 @@ const Shell: React.FC = () => {
               {messages.map((m) => (
                 <div key={m.id} className="chat__msg">
                   <strong>
-                    {m.from === userId ? "you" : m.from.slice(0, 6)}
+                    {m.from === userId ? "you" : nameOf(m.from)}
                   </strong>
-                  : {m.text}
+                  {m.text}
                 </div>
               ))}
             </div>
@@ -231,12 +365,23 @@ const Shell: React.FC = () => {
               <input
                 value={chatInput}
                 onChange={(e) => setChatInput(e.target.value)}
-                placeholder="message peers…"
+                aria-label="message"
+                placeholder="Message everyone"
               />
               <button type="submit" disabled={!chatInput.trim()}>
                 Send
               </button>
             </form>
+              </>
+            )}
+            <div className="chat__me muted">
+              <span>
+                Signed in as <strong>{(userId && names[userId]) ?? "…"}</strong>
+              </span>
+              <button className="link" type="button" onClick={handleSignOut}>
+                sign out
+              </button>
+            </div>
           </aside>
         </section>
       )}

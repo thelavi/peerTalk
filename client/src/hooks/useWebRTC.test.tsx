@@ -809,3 +809,33 @@ describe("useWebRTC: regressions", () => {
     expect(result.current.localStream).toBe(camStream);
   });
 });
+
+describe("useWebRTC: signaling channel security", () => {
+  it("joins a private channel after authorising Realtime", async () => {
+    const { result } = await renderUseWebRTC("alice");
+    await act(async () => {
+      await result.current.joinRoom("r");
+    });
+    expect(fake.channel).toHaveBeenCalledWith("room:r", {
+      config: { private: true, presence: { key: "alice" } },
+    });
+    expect(fake.realtime.setAuth.mock.invocationCallOrder[0]).toBeLessThan(
+      fake.channel.mock.invocationCallOrder[0]
+    );
+  });
+});
+
+describe("useWebRTC: room updates", () => {
+  it("reports when the current room changes", async () => {
+    const onRoomUpdate = vi.fn();
+    const { useWebRTC } = await import("./useWebRTC");
+    const { result } = renderHook(() =>
+      useWebRTC({ userId: "alice", onRoomUpdate })
+    );
+    await act(async () => {
+      await result.current.joinRoom("r");
+    });
+    act(() => fake.channels[0].fireRoomUpdate());
+    expect(onRoomUpdate).toHaveBeenCalledTimes(1);
+  });
+});

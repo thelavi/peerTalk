@@ -34,6 +34,7 @@ type PeerState = {
 
 type UseWebRTCArgs = {
   userId: string | null;
+  onRoomUpdate?: () => void;
 };
 
 type UseWebRTCReturn = {
@@ -53,7 +54,13 @@ type UseWebRTCReturn = {
   sendChat: (text: string) => Promise<void>;
 };
 
-export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
+export function useWebRTC({
+  userId,
+  onRoomUpdate,
+}: UseWebRTCArgs): UseWebRTCReturn {
+  // Held in a ref so the channel handler always calls the latest callback.
+  const onRoomUpdateRef = useRef(onRoomUpdate);
+  onRoomUpdateRef.current = onRoomUpdate;
   const channelRef = useRef<RealtimeChannel | null>(null);
   const peersRef = useRef<Map<string, PeerState>>(new Map());
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -359,8 +366,11 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
         }
       }
 
+      // Private channel: Realtime checks room membership through RLS on join,
+      // so the socket needs the user's JWT before subscribing.
+      await supabase.realtime.setAuth();
       const channel = supabase.channel(topic, {
-        config: { presence: { key: userId } },
+        config: { private: true, presence: { key: userId } },
       });
       channelRef.current = channel;
 
@@ -413,6 +423,17 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
             ];
           });
         }
+      );
+
+      channel.on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "rooms",
+          filter: `id=eq.${room}`,
+        },
+        () => onRoomUpdateRef.current?.()
       );
 
       channel.subscribe((status) => {
@@ -513,7 +534,8 @@ export function useWebRTC({ userId }: UseWebRTCArgs): UseWebRTCReturn {
       replaceVideoTrackOnPeers(track);
       // Fired when the user ends sharing from the browser's own UI.
       track.onended = stopScreenShare;
-      setLocalStream(new MediaStream([track]));
+      const audio = localStreamRef.current?.getAudioTracks() ?? [];
+      setLocalStream(new MediaStream([track, ...audio]));
       setScreenSharing(true);
     } catch (err) {
       // User denied prompt or no source picked. Stay in cam mode.

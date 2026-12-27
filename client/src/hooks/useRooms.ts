@@ -71,5 +71,24 @@ export function useRooms(userId: string | null) {
     [userId]
   );
 
-  return { rooms, loading, refresh, createRoom, joinRoomMembership };
+  const renameRoom = useCallback(
+    async (roomId: string, name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed || trimmed.length > 80) {
+        throw new Error("room name must be 1-80 characters");
+      }
+      // single() turns "no row updated" (blocked by RLS) into an error.
+      const { error } = await supabase
+        .from("rooms")
+        .update({ name: trimmed })
+        .eq("id", roomId)
+        .select("id")
+        .single();
+      if (error) throw error;
+      await refresh();
+    },
+    [refresh]
+  );
+
+  return { rooms, loading, refresh, createRoom, joinRoomMembership, renameRoom };
 }

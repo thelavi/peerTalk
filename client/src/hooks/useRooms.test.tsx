@@ -130,4 +130,31 @@ describe("useRooms", () => {
     renderHook(() => useRooms("u1"));
     await waitFor(() => expect(spy).toHaveBeenCalled());
   });
+
+  it("renameRoom trims and saves the new name", async () => {
+    fake.setTableResult("rooms", "update", { data: { id: "r1" }, error: null });
+    const { useRooms } = await import("./useRooms");
+    const { result } = renderHook(() => useRooms("u1"));
+    await act(async () => {
+      await result.current.renameRoom("r1", "  Standup  ");
+    });
+    const updates = fake.from.mock.results
+      .map((r) => r.value.update)
+      .filter((u) => u.mock.calls.length);
+    expect(updates[0]).toHaveBeenCalledWith({ name: "Standup" });
+  });
+
+  it("renameRoom rejects blank or over-long names and DB errors", async () => {
+    fake.setTableResult("rooms", "update", {
+      data: null,
+      error: { message: "denied" },
+    });
+    const { useRooms } = await import("./useRooms");
+    const { result } = renderHook(() => useRooms("u1"));
+    await expect(result.current.renameRoom("r1", "   ")).rejects.toThrow(/1-80/);
+    await expect(result.current.renameRoom("r1", "x".repeat(81))).rejects.toThrow(
+      /1-80/
+    );
+    await expect(result.current.renameRoom("r1", "ok")).rejects.toBeDefined();
+  });
 });

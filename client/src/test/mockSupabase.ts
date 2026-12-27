@@ -7,6 +7,7 @@ export type ChannelHandlers = {
   presence: Array<(payload: unknown) => void>;
   broadcast: Array<(payload: { payload: unknown }) => void>;
   postgresChanges: Array<(payload: { new: unknown }) => void>;
+  roomUpdates: Array<() => void>;
 };
 
 export type FakeChannel = {
@@ -24,6 +25,7 @@ export type FakeChannel = {
   firePresenceSync: (state: Record<string, unknown>) => void;
   fireBroadcast: (event: string, payload: unknown) => void;
   firePostgresInsert: (row: unknown) => void;
+  fireRoomUpdate: () => void;
 };
 
 function makeChannel(topic: string): FakeChannel {
@@ -32,6 +34,7 @@ function makeChannel(topic: string): FakeChannel {
     presence: [],
     broadcast: [],
     postgresChanges: [],
+    roomUpdates: [],
   };
   const sent: Array<{ event: string; payload: unknown }> = [];
 
@@ -45,11 +48,14 @@ function makeChannel(topic: string): FakeChannel {
         handlers.presence.push(cb as (p: unknown) => void);
       } else if (eventType === "broadcast") {
         handlers.broadcast.push(cb as (p: { payload: unknown }) => void);
+      } else if (
+        eventType === "postgres_changes" &&
+        (filter as { event?: string } | undefined)?.event === "UPDATE"
+      ) {
+        handlers.roomUpdates.push(cb as () => void);
       } else if (eventType === "postgres_changes") {
         handlers.postgresChanges.push(cb as (p: { new: unknown }) => void);
       }
-      // filter parameter unused in stubs
-      void filter;
       return channel;
     }),
     send: vi.fn(({ event, payload }: { event: string; payload: unknown }) => {
@@ -72,6 +78,9 @@ function makeChannel(topic: string): FakeChannel {
     },
     firePostgresInsert(row) {
       handlers.postgresChanges.forEach((h) => h({ new: row }));
+    },
+    fireRoomUpdate() {
+      handlers.roomUpdates.forEach((h) => h());
     },
   };
   return channel;
@@ -96,6 +105,7 @@ export type FakeSupabase = {
   };
   channel: Mock;
   channels: FakeChannel[];
+  realtime: { setAuth: Mock };
   getChannels: Mock;
   removeChannel: Mock;
   from: Mock;
@@ -141,6 +151,7 @@ export function createFakeSupabase(): FakeSupabase {
       delete: vi.fn(() => makeQueryBuilder(table, "delete")),
       eq: vi.fn(() => builder),
       is: vi.fn(() => builder),
+      in: vi.fn(() => builder),
       order: vi.fn(() => builder),
       limit: vi.fn(() => builder),
       single: vi.fn(() => Promise.resolve(resolved())),
@@ -168,6 +179,7 @@ export function createFakeSupabase(): FakeSupabase {
       return ch;
     }),
     channels,
+    realtime: { setAuth: vi.fn(() => Promise.resolve()) },
     getChannels: vi.fn(() => channels),
     removeChannel: vi.fn((ch: FakeChannel) => {
       const idx = channels.indexOf(ch);
